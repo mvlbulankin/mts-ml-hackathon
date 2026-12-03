@@ -10,7 +10,9 @@ skills-lock.json
 
 # Local datasets and documentation
 Shanghai-Telcome-Six-Months-DataSet/
-docs/
+docs/*
+!docs/adr/
+!docs/adr/*.md
 /data/
 /artifacts/
 
