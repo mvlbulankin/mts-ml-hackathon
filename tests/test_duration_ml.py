@@ -64,6 +64,56 @@ def test_history_features_are_isolated_between_users() -> None:
     assert user_b["previous_station_id"] == 21
 
 
+def test_overlapping_sessions_use_only_completed_history_at_current_start() -> None:
+    sessions = make_duration_sessions()
+    current_row = sessions["session_id"] == 7
+    sessions.loc[current_row, "duration_seconds"] = 0.0
+    sessions.loc[current_row, "end_time"] = sessions.loc[current_row, "start_time"]
+    completed = sessions.loc[current_row].copy()
+    completed["session_id"] = 11
+    completed["start_time"] = pd.Timestamp("2014-10-01 05:00:00")
+    completed["duration_seconds"] = 10_800.0
+    completed["end_time"] = pd.Timestamp("2014-10-01 08:00:00")
+    completed["station_id"] = 12
+    running = sessions.loc[current_row].copy()
+    running["session_id"] = 12
+    running["start_time"] = pd.Timestamp("2014-10-01 07:00:00")
+    running["duration_seconds"] = 7_200.0
+    running["end_time"] = pd.Timestamp("2014-10-01 09:00:00")
+    running["station_id"] = 13
+    sessions = pd.concat([sessions, completed, running], ignore_index=True)
+
+    original, _ = duration_ml_experiment(sessions, iterations=5)
+
+    original_row = original.loc[original["session_id"] == 7].iloc[0]
+    assert original_row["user_session_number"] == 6
+    assert original_row["previous_duration_seconds"] == 10_800.0
+    assert original_row["expanding_median_duration_seconds"] == 150.0
+    assert original_row["gap_seconds"] == 0.0
+    assert original_row["previous_station_id"] == 12
+    assert original["gap_seconds"].dropna().ge(0).all()
+
+    running_row = sessions["session_id"] == 12
+    sessions.loc[running_row, "duration_seconds"] = 14_400.0
+    sessions.loc[running_row, "end_time"] = pd.Timestamp("2014-10-01 11:00:00")
+    sessions.loc[running_row, "station_id"] = 99
+    changed, _ = duration_ml_experiment(sessions, iterations=5)
+
+    changed_row = changed.loc[changed["session_id"] == 7].iloc[0]
+    feature_columns = [
+        "previous_duration_seconds",
+        "expanding_median_duration_seconds",
+        "gap_seconds",
+        "previous_station_id",
+    ]
+    pd.testing.assert_series_equal(
+        original_row[feature_columns], changed_row[feature_columns]
+    )
+    assert original_row["catboost_prediction_seconds"] == changed_row[
+        "catboost_prediction_seconds"
+    ]
+
+
 def test_future_session_changes_do_not_change_earlier_predictions() -> None:
     sessions = make_duration_sessions()
     original, _ = duration_ml_experiment(sessions, iterations=5)
