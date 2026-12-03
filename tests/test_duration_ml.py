@@ -1,0 +1,160 @@
+import numpy as np
+import pandas as pd
+
+from telecom_baseline.duration_ml import duration_ml_experiment
+
+
+def make_duration_sessions() -> pd.DataFrame:
+    rows = [
+        (1, "user-a", 10, "2014-06-01 08:00:00", 60.0, "train"),
+        (2, "user-a", 11, "2014-06-01 09:00:00", 120.0, "train"),
+        (3, "user-a", 10, "2014-06-02 08:00:00", 180.0, "train"),
+        (4, "user-b", 20, "2014-06-01 08:00:00", 600.0, "train"),
+        (5, "user-b", 20, "2014-06-01 10:00:00", 0.0, "train"),
+        (6, "user-b", 21, "2014-06-03 08:00:00", 10_800.0, "train"),
+        (7, "user-a", 11, "2014-10-01 08:00:00", 240.0, "validation"),
+        (8, "user-a", 10, "2014-10-02 08:00:00", 300.0, "validation"),
+        (9, "user-b", 20, "2014-10-01 09:00:00", 0.0, "validation"),
+        (10, "cold-user", 30, "2014-10-01 10:00:00", 10_800.0, "validation"),
+    ]
+    sessions = pd.DataFrame(
+        rows,
+        columns=[
+            "session_id",
+            "user_id",
+            "station_id",
+            "start_time",
+            "duration_seconds",
+            "split",
+        ],
+    )
+    sessions["start_time"] = pd.to_datetime(sessions["start_time"])
+    sessions["end_time"] = sessions["start_time"] + pd.to_timedelta(
+        sessions["duration_seconds"], unit="s"
+    )
+    sessions["station_id"] = sessions["station_id"].astype("Int32")
+    sessions["split"] = sessions["split"].astype("category")
+    return sessions
+
+
+def test_first_validation_session_has_empty_user_history() -> None:
+    predictions, report = duration_ml_experiment(make_duration_sessions(), iterations=5)
+
+    first_session = predictions.loc[predictions["session_id"] == 10].iloc[0]
+
+    assert first_session["user_session_number"] == 1
+    assert np.isnan(first_session["previous_duration_seconds"])
+    assert np.isnan(first_session["expanding_median_duration_seconds"])
+    assert np.isnan(first_session["gap_seconds"])
+    assert pd.isna(first_session["previous_station_id"])
+    assert "user_id" not in report["feature_names"]
+
+
+def test_history_features_are_isolated_between_users() -> None:
+    predictions, _ = duration_ml_experiment(make_duration_sessions(), iterations=5)
+
+    user_a = predictions.loc[predictions["session_id"] == 7].iloc[0]
+    user_b = predictions.loc[predictions["session_id"] == 9].iloc[0]
+
+    assert user_a["previous_duration_seconds"] == 180.0
+    assert user_a["expanding_median_duration_seconds"] == 120.0
+    assert user_a["previous_station_id"] == 10
+    assert user_b["previous_duration_seconds"] == 10_800.0
+    assert user_b["expanding_median_duration_seconds"] == 600.0
+    assert user_b["previous_station_id"] == 21
+
+
+def test_future_session_changes_do_not_change_earlier_predictions() -> None:
+    sessions = make_duration_sessions()
+    original, _ = duration_ml_experiment(sessions, iterations=5)
+    future_row = sessions["session_id"] == 8
+    sessions.loc[future_row, "duration_seconds"] = 99_999.0
+    sessions.loc[future_row, "end_time"] = pd.Timestamp("2014-10-20 00:00:00")
+    sessions.loc[future_row, "station_id"] = 99
+
+    changed, _ = duration_ml_experiment(sessions, iterations=5)
+
+    feature_columns = [
+        "previous_duration_seconds",
+        "expanding_median_duration_seconds",
+        "gap_seconds",
+        "previous_station_id",
+    ]
+    original_row = original.loc[original["session_id"] == 7].iloc[0]
+    changed_row = changed.loc[changed["session_id"] == 7].iloc[0]
+    pd.testing.assert_series_equal(
+        original_row[feature_columns], changed_row[feature_columns]
+    )
+    assert original_row["catboost_prediction_seconds"] == changed_row[
+        "catboost_prediction_seconds"
+    ]
+
+
+def test_current_target_end_time_and_raw_user_id_are_not_model_features() -> None:
+    sessions = make_duration_sessions()
+    original, report = duration_ml_experiment(sessions, iterations=5)
+    current_row = sessions["session_id"] == 7
+    sessions.loc[current_row, "duration_seconds"] = 75_000.0
+    sessions.loc[current_row, "end_time"] = pd.Timestamp("2014-10-05 00:00:00")
+
+    changed, _ = duration_ml_experiment(sessions, iterations=5)
+
+    assert {"user_id", "end_time", "duration_seconds", "start_time"}.isdisjoint(
+        report["feature_names"]
+    )
+    original_prediction = original.loc[original["session_id"] == 7].iloc[0]
+    changed_prediction = changed.loc[changed["session_id"] == 7].iloc[0]
+    assert original_prediction["catboost_prediction_seconds"] == changed_prediction[
+        "catboost_prediction_seconds"
+    ]
+
+
+def test_zero_and_long_durations_are_preserved() -> None:
+    predictions, report = duration_ml_experiment(make_duration_sessions(), iterations=5)
+
+    assert report["train_rows"] == 6
+    assert report["metrics"]["validation"]["catboost"]["rows"] == 4
+    assert predictions["duration_seconds"].tolist().count(0.0) == 1
+    assert predictions["duration_seconds"].tolist().count(10_800.0) == 1
+
+
+def test_models_are_compared_on_identical_validation_rows_only() -> None:
+    sessions = make_duration_sessions()
+    november = sessions.loc[sessions["session_id"] == 10].copy()
+    november["session_id"] = 11
+    november["start_time"] = pd.Timestamp("2014-11-01 10:00:00")
+    november["end_time"] = pd.Timestamp("2014-11-01 13:00:00")
+    november["split"] = "test"
+    sessions = pd.concat([sessions, november], ignore_index=True)
+
+    predictions, report = duration_ml_experiment(sessions, iterations=5)
+
+    assert predictions["split"].unique().tolist() == ["validation"]
+    assert set(report["metrics"]) == {"validation"}
+    assert 11 not in predictions["session_id"].tolist()
+    assert predictions["session_id"].is_unique
+    for metrics in report["metrics"]["validation"].values():
+        assert metrics["rows"] == len(predictions)
+
+
+def test_experiment_output_is_deterministic() -> None:
+    sessions = make_duration_sessions()
+
+    first_predictions, first_report = duration_ml_experiment(sessions, iterations=5)
+    second_predictions, second_report = duration_ml_experiment(sessions, iterations=5)
+
+    pd.testing.assert_frame_equal(first_predictions, second_predictions)
+    assert first_report == second_report
+
+
+def test_validation_errors_are_reported_by_train_activity_group() -> None:
+    predictions, report = duration_ml_experiment(make_duration_sessions(), iterations=5)
+
+    assert predictions.loc[predictions["session_id"] == 10, "user_activity_group"].item() == "cold"
+    assert set(report["errors_by_user_activity"]) == {"cold", "low", "medium", "high"}
+    for method in ["global_median", "hierarchical", "catboost"]:
+        rows = sum(
+            report["errors_by_user_activity"][group][method]["rows"]
+            for group in ["cold", "low", "medium", "high"]
+        )
+        assert rows == len(predictions)
