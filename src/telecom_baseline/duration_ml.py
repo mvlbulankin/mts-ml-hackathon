@@ -22,7 +22,7 @@ CATEGORICAL_FEATURES = ["station_id", "previous_station_id"]
 
 
 def _build_duration_features(sessions: pd.DataFrame) -> pd.DataFrame:
-    """Строит признаки начала сессии только по предыдущей истории того же пользователя."""
+    """Строит признаки начала сессии только по завершённой истории того же пользователя."""
     columns = [
         "session_id",
         "user_id",
@@ -55,14 +55,60 @@ def _build_duration_features(sessions: pd.DataFrame) -> pd.DataFrame:
     has_user = ordered["user_id"].notna()
     by_user = ordered.loc[has_user].groupby("user_id", sort=False, observed=True)
     ordered.loc[has_user, "user_session_number"] = by_user.cumcount() + 1
-    ordered.loc[has_user, "previous_duration_seconds"] = by_user[
-        "duration_seconds"
-    ].shift()
-    ordered.loc[has_user, "expanding_median_duration_seconds"] = by_user[
-        "duration_seconds"
-    ].transform(lambda values: values.shift().expanding().median())
-    ordered.loc[has_user, "previous_station_id"] = by_user["station_id"].shift()
-    ordered.loc[has_user, "previous_end_time"] = by_user["end_time"].shift()
+    history = ordered.loc[has_user & ordered["end_time"].notna()].sort_values(
+        ["user_id", "end_time", "session_id"], kind="stable"
+    )
+    history["completed_median_duration_seconds"] = history.groupby(
+        "user_id", sort=False, observed=True
+    )["duration_seconds"].transform(lambda values: values.expanding().median())
+    history_by_user = history.groupby("user_id", sort=False, observed=True).groups
+    for user_id, user_rows in by_user.groups.items():
+        history_rows = history_by_user.get(user_id)
+        if history_rows is None:
+            continue
+        history_end_values = history.loc[history_rows, "end_time"].to_numpy()
+        start_values = ordered.loc[user_rows, "start_time"].to_numpy()
+        selected_positions = np.searchsorted(
+            history_end_values, start_values, side="right"
+        ) - 1
+        self_positions = history_rows.get_indexer(user_rows)
+        selected_current = (selected_positions >= 0) & (
+            selected_positions == self_positions
+        )
+        # Нулевая текущая сессия не должна входить в собственную историю.
+        history_positions = selected_positions.copy()
+        history_positions[selected_current] -= 1
+        has_history = (history_positions >= 0) & pd.notna(start_values)
+        if not has_history.any():
+            continue
+        target_rows = user_rows[has_history]
+        source_rows = history_rows[history_positions[has_history]]
+        ordered.loc[target_rows, "previous_duration_seconds"] = history.loc[
+            source_rows, "duration_seconds"
+        ].to_numpy()
+        ordered.loc[target_rows, "expanding_median_duration_seconds"] = history.loc[
+            source_rows, "completed_median_duration_seconds"
+        ].to_numpy()
+        ordered.loc[target_rows, "previous_station_id"] = history.loc[
+            source_rows, "station_id"
+        ].to_numpy()
+        ordered.loc[target_rows, "previous_end_time"] = history.loc[
+            source_rows, "end_time"
+        ].to_numpy()
+
+        current_in_median = (
+            has_history & (self_positions >= 0) & (selected_positions > self_positions)
+        )
+        for offset in np.flatnonzero(current_in_median):
+            current_row = user_rows[offset]
+            eligible_rows = history_rows[: history_positions[offset] + 1]
+            durations = history.loc[eligible_rows, "duration_seconds"].drop(
+                index=current_row
+            )
+            ordered.at[current_row, "expanding_median_duration_seconds"] = (
+                durations.median()
+            )
+
     ordered["previous_station_id"] = ordered["previous_station_id"].astype("Int32")
     ordered["gap_seconds"] = (
         ordered["start_time"] - ordered["previous_end_time"]
