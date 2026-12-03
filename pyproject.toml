@@ -17,12 +17,16 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "ipykernel>=7.4.0",
+    "jupyterlab>=4.6.6",
+    "nbconvert>=7.17.2",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
 
 [project.scripts]
 telecom-m0 = "telecom_baseline.cli:main"
+telecom-m1 = "telecom_baseline.m1:main"
 
 [build-system]
 requires = ["uv_build>=0.12.22,<0.13"]

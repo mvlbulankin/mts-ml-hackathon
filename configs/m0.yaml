@@ -33,6 +33,8 @@ targets:
     entity: session
     prediction_time: end_time
     value: station_id of the next valid session for the same user
+    same_station_allowed: true
+    diagnostic: report metrics separately for targets that change station
     exclusions:
       - sessions without coordinates
       - the final valid session of each user

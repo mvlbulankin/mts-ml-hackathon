@@ -16,6 +16,7 @@ docs/
 
 # Python and uv local environment
 .venv/
+.ipynb_checkpoints/
 __pycache__/
 *.py[cod]
 *.egg-info/
