@@ -11,6 +11,8 @@ skills-lock.json
 # Local datasets and documentation
 Shanghai-Telcome-Six-Months-DataSet/
 docs/
+/data/
+/artifacts/
 
 # Python and uv local environment
 .venv/
