@@ -1,0 +1,24 @@
+# Local agent and skill harness
+.agents/
+.pi/
+.claude/
+.codex/
+.gemini/
+AGENTS.md
+CLAUDE.md
+skills-lock.json
+
+# Local datasets and documentation
+Shanghai-Telcome-Six-Months-DataSet/
+docs/
+
+# Python and uv local environment
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
