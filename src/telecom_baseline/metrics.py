@@ -1,16 +1,7 @@
 from __future__ import annotations
 
-import json
-from datetime import date, datetime
-from pathlib import Path
-from typing import Any
-
 import numpy as np
 import pandas as pd
-
-
-def sql_string(value: str | Path) -> str:
-    return "'" + str(value).replace("'", "''") + "'"
 
 
 def regression_metrics(
@@ -19,6 +10,7 @@ def regression_metrics(
     *,
     include_wape: bool = False,
 ) -> dict[str, float | int | None]:
+    """Вычисляет MAE и RMSE по строкам, в которых оба значения конечны."""
     actual_array = np.asarray(actual, dtype="float64")
     predicted_array = np.asarray(predicted, dtype="float64")
     valid = np.isfinite(actual_array) & np.isfinite(predicted_array)
@@ -40,6 +32,7 @@ def regression_metrics(
 
 
 def ranking_metrics(target: np.ndarray, predictions: np.ndarray) -> dict[str, float | int]:
+    """Вычисляет точность в топ-1 и топ-K, а также средний обратный ранг для матрицы прогнозов."""
     target_array = np.asarray(target)
     prediction_matrix = np.asarray(predictions)
     if prediction_matrix.ndim != 2:
@@ -58,26 +51,3 @@ def ranking_metrics(target: np.ndarray, predictions: np.ndarray) -> dict[str, fl
         f"top_{top_k}_accuracy": float(hit_rows.mean()),
         "mrr": float(reciprocal_ranks.mean()),
     }
-
-
-def _json_default(value: Any) -> Any:
-    if isinstance(value, pd.Timestamp):
-        return value.isoformat()
-    if isinstance(value, datetime | date):
-        return value.isoformat()
-    if isinstance(value, np.integer):
-        return int(value)
-    if isinstance(value, np.floating):
-        return None if np.isnan(value) else float(value)
-    if isinstance(value, np.ndarray):
-        return value.tolist()
-    raise TypeError(f"Cannot serialize {type(value).__name__}")
-
-
-def write_json(payload: dict, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as file:
-        json.dump(
-            payload, file, ensure_ascii=False, indent=2, default=_json_default, allow_nan=False
-        )
-        file.write("\n")

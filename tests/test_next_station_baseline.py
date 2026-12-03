@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from telecom_baseline.next_station_baseline import build_candidate_map, prediction_matrix
+from telecom_baseline.baselines import build_candidate_map, prediction_matrix
 
 
 def test_transition_candidates_use_global_fallback_without_duplicates() -> None:

@@ -1,3 +1,3 @@
-"""Reproducible baseline for the Shanghai telecom dataset."""
+"""Воспроизводимые бейзлайны для набора данных Shanghai Telecom."""
 
 __version__ = "0.1.0"

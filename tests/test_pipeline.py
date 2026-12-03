@@ -1,40 +1,11 @@
 from pathlib import Path
 
 import pandas as pd
-import yaml
 
-from telecom_baseline.audit import audit
-from telecom_baseline.config import load_settings
-from telecom_baseline.ingest import ingest
+from telecom_baseline.data import load_sessions, prepare_sessions
 
 
-def _write_config(root: Path) -> Path:
-    config = {
-        "seed": 42,
-        "paths": {
-            "source_dir": "raw",
-            "interim_dir": "data/interim",
-            "sessions_dir": "data/processed",
-            "stations_path": "data/stations.parquet",
-            "manifest_path": "data/manifest.json",
-            "report_dir": "artifacts/audit",
-        },
-        "processing": {"coordinate_decimals": 6, "parquet_compression": "zstd"},
-        "split": {
-            "train_start": "2014-06-01",
-            "validation_start": "2014-10-01",
-            "test_start": "2014-11-01",
-            "test_end": "2014-12-01",
-        },
-    }
-    config_path = root / "configs" / "m0.yaml"
-    config_path.parent.mkdir()
-    config_path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
-    return config_path
-
-
-def test_tiny_excel_runs_through_ingest_and_audit(tmp_path: Path) -> None:
-    config_path = _write_config(tmp_path)
+def test_tiny_excel_is_prepared_and_loaded_with_types(tmp_path: Path) -> None:
     raw_dir = tmp_path / "raw"
     raw_dir.mkdir()
     pd.DataFrame(
@@ -53,14 +24,15 @@ def test_tiny_excel_runs_through_ingest_and_audit(tmp_path: Path) -> None:
         }
     ).to_excel(raw_dir / "data_6.1~6.15.xlsx", index=False)
 
-    settings = load_settings(config_path)
-    manifest = ingest(settings)
-    report = audit(settings)
+    data_dir = tmp_path / "data"
+    prepare_sessions(raw_dir, data_dir)
+    sessions = load_sessions(data_dir)
 
-    assert manifest["total_rows"] == 3
-    assert manifest["station_count"] == 1
-    assert report["summary"]["total_sessions"] == 3
-    assert report["summary"]["unique_users"] == 2
-    assert report["quality"]["missing_coordinates"] == 1
-    assert [row["split"] for row in report["splits"]] == ["train", "validation"]
-    assert (tmp_path / "artifacts" / "audit" / "audit.md").exists()
+    assert (data_dir / "sessions.csv").exists()
+    assert (data_dir / "stations.csv").exists()
+    assert sessions["session_id"].tolist() == [0, 1, 2]
+    assert sessions["split"].tolist() == ["train", "train", "validation"]
+    assert sessions["user_id"].nunique() == 2
+    assert sessions["station_id"].nunique() == 1
+    assert sessions["station_id"].isna().sum() == 1
+    assert pd.api.types.is_datetime64_any_dtype(sessions["start_time"])

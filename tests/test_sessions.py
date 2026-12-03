@@ -1,13 +1,6 @@
 import pandas as pd
 
-from telecom_baseline.sessions import normalize_sessions
-
-BOUNDARIES = {
-    "train_start": "2014-06-01",
-    "validation_start": "2014-10-01",
-    "test_start": "2014-11-01",
-    "test_end": "2014-12-01",
-}
+from telecom_baseline.data import normalize_sessions
 
 
 def test_normalize_sessions_builds_traceable_session_rows() -> None:
@@ -23,15 +16,9 @@ def test_normalize_sessions_builds_traceable_session_rows() -> None:
         }
     )
 
-    result = normalize_sessions(
-        raw,
-        source_file="data_6.1~6.15.xlsx",
-        session_id_start=100,
-        split_boundaries=BOUNDARIES,
-    )
+    result = normalize_sessions(raw, session_id_start=100)
 
     assert result["session_id"].tolist() == [100, 101]
     assert result["duration_seconds"].tolist() == [90.0, -60.0]
     assert result["user_id"].tolist() == ["user-a", "user-b"]
-    assert result["source_row"].tolist() == [2, 3]
     assert result["split"].tolist() == ["train", "train"]

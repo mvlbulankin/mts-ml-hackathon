@@ -1,6 +1,6 @@
 import numpy as np
 
-from telecom_baseline.evaluation import ranking_metrics, regression_metrics
+from telecom_baseline.metrics import ranking_metrics, regression_metrics
 
 
 def test_regression_metrics() -> None:
