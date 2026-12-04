@@ -102,7 +102,6 @@ src/telecom_baseline/
 └── final_evaluation.py            # однократная November-оценка
 tests/                             # поведенческие проверки на малых DataFrame
 GLOSSARY.md                        # канонические предметные термины
-docs/adr/                          # хронология и границы решений
 pyproject.toml
 uv.lock
 ```
