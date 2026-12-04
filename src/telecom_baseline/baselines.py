@@ -289,10 +289,10 @@ def _load_metrics(frame: pd.DataFrame, prediction_column: str | None) -> dict:
     return reports
 
 
-def load_baseline(
-    sessions: pd.DataFrame, stations: pd.DataFrame, seasonal_lag_hours: int = 168
-) -> tuple[pd.DataFrame, dict]:
-    """Сравнивает сезонные прогнозы за день и неделю с нулевым на сетке станция-час."""
+def _station_hour_grid(
+    sessions: pd.DataFrame, stations: pd.DataFrame, *, end: str | pd.Timestamp | None = None
+) -> pd.DataFrame:
+    """Строит полную сетку станция-час с фактическим числом начатых сессий."""
     sessions = sessions.loc[sessions["station_id"].notna(), ["station_id", "start_time"]].copy()
     sessions["hour_start"] = sessions["start_time"].dt.floor("h")
     observed = (
@@ -302,9 +302,10 @@ def load_baseline(
         .reset_index()
     )
 
+    grid_end = pd.Timestamp(SPLIT_BOUNDARIES["test_end"] if end is None else end)
     hours = pd.date_range(
         start=pd.Timestamp(SPLIT_BOUNDARIES["train_start"]),
-        end=pd.Timestamp(SPLIT_BOUNDARIES["test_end"]) - pd.Timedelta(hours=1),
+        end=grid_end - pd.Timedelta(hours=1),
         freq="h",
         name="hour_start",
     )
@@ -327,10 +328,16 @@ def load_baseline(
         ["train", "validation"],
         default="test",
     )
-    station_hours = station_hours.sort_values(
-        ["station_id", "hour_start"], kind="stable"
-    ).reset_index(drop=True)
+    return station_hours.sort_values(["station_id", "hour_start"], kind="stable").reset_index(
+        drop=True
+    )
 
+
+def load_baseline(
+    sessions: pd.DataFrame, stations: pd.DataFrame, seasonal_lag_hours: int = 168
+) -> tuple[pd.DataFrame, dict]:
+    """Сравнивает сезонные прогнозы за день и неделю с нулевым на сетке станция-час."""
+    station_hours = _station_hour_grid(sessions, stations)
     by_station = station_hours.groupby("station_id", sort=False)
     station_hours["predicted_session_count"] = by_station["session_count"].shift(
         seasonal_lag_hours
