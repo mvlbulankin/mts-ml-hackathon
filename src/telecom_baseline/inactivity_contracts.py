@@ -11,9 +11,16 @@ def _current_inactivity_intervals(
     stations: pd.DataFrame,
     station_statistics: pd.DataFrame,
     global_threshold: float,
+    *,
+    validation_start: str | pd.Timestamp | None = None,
+    validation_end: str | pd.Timestamp | None = None,
 ) -> pd.DataFrame:
-    validation_start = pd.Timestamp(SPLIT_BOUNDARIES["validation_start"])
-    validation_end = pd.Timestamp(SPLIT_BOUNDARIES["test_start"])
+    validation_start = pd.Timestamp(
+        SPLIT_BOUNDARIES["validation_start"] if validation_start is None else validation_start
+    )
+    validation_end = pd.Timestamp(
+        SPLIT_BOUNDARIES["test_start"] if validation_end is None else validation_end
+    )
     hours = pd.date_range(
         validation_start, validation_end - pd.Timedelta(hours=1), freq="h", name="hour_start"
     )
@@ -95,11 +102,19 @@ def inactivity_gap_contracts(
     *,
     quantile: float = 0.99,
     min_alert_gap_seconds: int = 3600,
+    validation_start: str | pd.Timestamp | None = None,
+    validation_end: str | pd.Timestamp | None = None,
 ) -> tuple[dict[str, pd.DataFrame], dict]:
     """Разделяет регрессию завершённых gap и hourly сигнал текущей неактивности."""
+    validation_start = pd.Timestamp(
+        SPLIT_BOUNDARIES["validation_start"] if validation_start is None else validation_start
+    )
+    validation_end = pd.Timestamp(
+        SPLIT_BOUNDARIES["test_start"] if validation_end is None else validation_end
+    )
     scoped = sessions.loc[
         sessions["split"].isin(["train", "validation"])
-        & (sessions["start_time"] < pd.Timestamp(SPLIT_BOUNDARIES["test_start"]))
+        & (sessions["start_time"] < validation_end)
     ].copy()
     completed, completed_report = inactivity_baseline(
         scoped,
@@ -110,7 +125,12 @@ def inactivity_gap_contracts(
     station_statistics = pd.DataFrame(completed_report["station_statistics"])
     global_threshold = completed_report["global_alert_threshold_seconds"]
     current = _current_inactivity_intervals(
-        scoped, stations, station_statistics, global_threshold
+        scoped,
+        stations,
+        station_statistics,
+        global_threshold,
+        validation_start=validation_start,
+        validation_end=validation_end,
     )
     completed = completed.rename(
         columns={
@@ -136,6 +156,8 @@ def inactivity_gap_contracts(
     examples = examples.drop_duplicates("station_id")
     report = {
         "method": "separate completed-gap regression and current hourly observed-inactivity signal",
+        "validation_start": validation_start.isoformat(),
+        "validation_end": validation_end.isoformat(),
         "quantile": quantile,
         "min_alert_gap_seconds": min_alert_gap_seconds,
         "completed": {
@@ -156,7 +178,7 @@ def inactivity_gap_contracts(
             "examples": examples.loc[:, example_columns].head(20).to_dict(orient="records"),
         },
         "ml_model_added": False,
-        "november_test_used": False,
+        "november_test_used": validation_start >= pd.Timestamp(SPLIT_BOUNDARIES["test_start"]),
         "limitation": (
             "Current intervals are unfinished and right-censored at the dataset boundary. "
             "Signals describe observed inactivity, not confirmed downtime, degradation "
