@@ -8,7 +8,7 @@ import pandas as pd
 from telecom_baseline.baselines import movement_baseline, next_station_baseline
 from telecom_baseline.duration_ml import duration_ml_experiment
 from telecom_baseline.inactivity_contracts import inactivity_gap_contracts
-from telecom_baseline.rolling_validation import _duration_metric_rows, _load_metric_rows
+from telecom_baseline.rolling_validation import _experiment_metric_rows
 from telecom_baseline.station_load_ml import station_load_ml_experiment
 
 FINAL_WINDOW = {
@@ -44,7 +44,14 @@ def final_november_evaluation(
     duration_predictions, duration_report = duration_ml_experiment(
         final_sessions, seed=seed, iterations=iterations
     )
-    metric_rows.extend(_duration_metric_rows(FINAL_WINDOW, duration_report))
+    metric_rows.extend(
+        _experiment_metric_rows(
+            task="duration",
+            window=FINAL_WINDOW,
+            report=duration_report,
+            grouped_sections=[("errors_by_user_activity", "user_activity_")],
+        )
+    )
     del duration_predictions, duration_report
     gc.collect()
 
@@ -56,7 +63,17 @@ def final_november_evaluation(
         validation_start=FINAL_WINDOW["validation_start"],
         validation_end=FINAL_WINDOW["validation_end"],
     )
-    metric_rows.extend(_load_metric_rows(FINAL_WINDOW, load_report))
+    metric_rows.extend(
+        _experiment_metric_rows(
+            task="station_load",
+            window=FINAL_WINDOW,
+            report=load_report,
+            grouped_sections=[
+                ("errors_by_activity", ""),
+                ("errors_by_station_popularity", "station_popularity_"),
+            ],
+        )
+    )
     del load_predictions, load_report
     gc.collect()
 

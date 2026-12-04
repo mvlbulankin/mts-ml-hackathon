@@ -1,0 +1,51 @@
+import json
+from pathlib import Path
+
+PRE_FINAL_BASELINE_CALLS = {
+    "2fdecf11": "duration_baseline(pre_final_sessions)",
+    "5a3cdbf2": "next_station_baseline(pre_final_sessions, top_k=5)",
+    "080cb77c": "load_baseline(pre_final_sessions, stations)",
+    "fc436afd": "movement_baseline(pre_final_sessions)",
+    "77ec0246": "inactivity_baseline(pre_final_sessions)",
+}
+PRE_FINAL_TEST_DISPLAY_CELLS = [
+    "2fdecf11",
+    "5a3cdbf2",
+    "080cb77c",
+    "f440b77a",
+    "fc436afd",
+    "77ec0246",
+]
+
+
+def _notebook_code() -> dict[str, str]:
+    path = Path(__file__).parents[1] / "notebooks" / "baseline.ipynb"
+    notebook = json.loads(path.read_text())
+    return {
+        cell["id"]: "".join(cell["source"])
+        for cell in notebook["cells"]
+        if cell["cell_type"] == "code"
+    }
+
+
+def test_pre_final_baseline_cells_exclude_november() -> None:
+    code = _notebook_code()
+
+    for cell_id, call in PRE_FINAL_BASELINE_CALLS.items():
+        assert call in code[cell_id]
+    for cell_id in PRE_FINAL_TEST_DISPLAY_CELLS:
+        assert '"test"' not in code[cell_id]
+
+
+def test_november_final_evaluation_is_called_exactly_once() -> None:
+    code = _notebook_code()
+    final_calls = {
+        cell_id: source
+        for cell_id, source in code.items()
+        if "final_november_evaluation(" in source
+    }
+
+    assert list(final_calls) == ["a08c1102"]
+    assert "final_november_evaluation(sessions, stations, seed=SEED)" in final_calls[
+        "a08c1102"
+    ]

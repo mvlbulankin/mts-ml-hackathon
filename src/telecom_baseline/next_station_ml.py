@@ -6,6 +6,7 @@ from catboost import CatBoostClassifier
 
 from telecom_baseline.baselines import (
     build_candidate_map,
+    haversine_km,
     next_station_baseline,
     prediction_matrix,
 )
@@ -165,15 +166,9 @@ def _add_candidate_features(
     previous_longitude = statistics["longitudes"][current]
     latitude = statistics["latitudes"][candidate]
     longitude = statistics["longitudes"][candidate]
-    latitude_delta = np.radians(latitude - previous_latitude) / 2
-    longitude_delta = np.radians(longitude - previous_longitude) / 2
-    haversine = (
-        np.sin(latitude_delta) ** 2
-        + np.cos(np.radians(previous_latitude))
-        * np.cos(np.radians(latitude))
-        * np.sin(longitude_delta) ** 2
+    distance = haversine_km(
+        previous_latitude, previous_longitude, latitude, longitude
     )
-    distance = 2 * 6371.0088 * np.arcsin(np.sqrt(np.clip(haversine, 0, 1)))
     pairs["candidate_distance_km"] = distance.astype("float32")
 
     lat1 = np.radians(previous_latitude)

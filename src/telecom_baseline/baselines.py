@@ -514,16 +514,26 @@ def user_clustering(
 # ---------------------------------------------------------------------------
 
 
-def _haversine_km(transitions: pd.DataFrame) -> np.ndarray:
-    latitude_delta = np.radians(transitions["latitude"] - transitions["previous_latitude"]) / 2
-    longitude_delta = np.radians(transitions["longitude"] - transitions["previous_longitude"]) / 2
+def haversine_km(
+    previous_latitude: np.ndarray | pd.Series,
+    previous_longitude: np.ndarray | pd.Series,
+    latitude: np.ndarray | pd.Series,
+    longitude: np.ndarray | pd.Series,
+) -> np.ndarray:
+    """Вычисляет расстояние в километрах между парами координат."""
+    previous_latitude = np.asarray(previous_latitude, dtype="float64")
+    previous_longitude = np.asarray(previous_longitude, dtype="float64")
+    latitude = np.asarray(latitude, dtype="float64")
+    longitude = np.asarray(longitude, dtype="float64")
+    latitude_delta = np.radians(latitude - previous_latitude) / 2
+    longitude_delta = np.radians(longitude - previous_longitude) / 2
     haversine = (
         np.sin(latitude_delta) ** 2
-        + np.cos(np.radians(transitions["previous_latitude"]))
-        * np.cos(np.radians(transitions["latitude"]))
+        + np.cos(np.radians(previous_latitude))
+        * np.cos(np.radians(latitude))
         * np.sin(longitude_delta) ** 2
     )
-    return 2 * 6371.0088 * np.arcsin(np.sqrt(np.minimum(1.0, haversine)))
+    return 2 * 6371.0088 * np.arcsin(np.sqrt(np.clip(haversine, 0, 1)))
 
 
 def movement_baseline(
@@ -555,7 +565,12 @@ def movement_baseline(
     transitions["gap_seconds"] = (
         transitions["start_time"] - transitions["previous_end_time"]
     ).dt.total_seconds()
-    transitions["distance_km"] = _haversine_km(transitions)
+    transitions["distance_km"] = haversine_km(
+        transitions["previous_latitude"],
+        transitions["previous_longitude"],
+        transitions["latitude"],
+        transitions["longitude"],
+    )
     transitions["speed_kmh"] = (
         transitions["distance_km"] / (transitions["gap_seconds"] / 3600.0)
     ).where(transitions["gap_seconds"] > 0)

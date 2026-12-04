@@ -67,10 +67,16 @@ def _metric_row(
     }
 
 
-def _duration_metric_rows(window: dict, report: dict) -> list[dict]:
+def _experiment_metric_rows(
+    *,
+    task: str,
+    window: dict,
+    report: dict,
+    grouped_sections: list[tuple[str, str]],
+) -> list[dict]:
     rows = [
         _metric_row(
-            task="duration",
+            task=task,
             window=window,
             slice_name="overall",
             method=method,
@@ -79,57 +85,19 @@ def _duration_metric_rows(window: dict, report: dict) -> list[dict]:
         )
         for method, values in report["metrics"]["validation"].items()
     ]
-    for group, methods in report["errors_by_user_activity"].items():
-        rows.extend(
-            _metric_row(
-                task="duration",
-                window=window,
-                slice_name=f"user_activity_{group}",
-                method=method,
-                values=values,
-                train_rows=report["train_rows"],
+    for section, slice_prefix in grouped_sections:
+        for group, methods in report[section].items():
+            rows.extend(
+                _metric_row(
+                    task=task,
+                    window=window,
+                    slice_name=f"{slice_prefix}{group}",
+                    method=method,
+                    values=values,
+                    train_rows=report["train_rows"],
+                )
+                for method, values in methods.items()
             )
-            for method, values in methods.items()
-        )
-    return rows
-
-
-def _load_metric_rows(window: dict, report: dict) -> list[dict]:
-    rows = [
-        _metric_row(
-            task="station_load",
-            window=window,
-            slice_name="overall",
-            method=method,
-            values=values,
-            train_rows=report["train_rows"],
-        )
-        for method, values in report["metrics"]["validation"].items()
-    ]
-    for group, methods in report["errors_by_activity"].items():
-        rows.extend(
-            _metric_row(
-                task="station_load",
-                window=window,
-                slice_name=group,
-                method=method,
-                values=values,
-                train_rows=report["train_rows"],
-            )
-            for method, values in methods.items()
-        )
-    for group, methods in report["errors_by_station_popularity"].items():
-        rows.extend(
-            _metric_row(
-                task="station_load",
-                window=window,
-                slice_name=f"station_popularity_{group}",
-                method=method,
-                values=values,
-                train_rows=report["train_rows"],
-            )
-            for method, values in methods.items()
-        )
     return rows
 
 
@@ -248,7 +216,14 @@ def rolling_origin_validation(
         duration_predictions, duration_report = duration_ml_experiment(
             window_sessions, seed=seed, iterations=iterations
         )
-        metric_rows.extend(_duration_metric_rows(window, duration_report))
+        metric_rows.extend(
+            _experiment_metric_rows(
+                task="duration",
+                window=window,
+                report=duration_report,
+                grouped_sections=[("errors_by_user_activity", "user_activity_")],
+            )
+        )
         del duration_predictions, duration_report
 
         load_predictions, load_report = station_load_ml_experiment(
@@ -259,7 +234,17 @@ def rolling_origin_validation(
             validation_start=window["validation_start"],
             validation_end=window["validation_end"],
         )
-        metric_rows.extend(_load_metric_rows(window, load_report))
+        metric_rows.extend(
+            _experiment_metric_rows(
+                task="station_load",
+                window=window,
+                report=load_report,
+                grouped_sections=[
+                    ("errors_by_activity", ""),
+                    ("errors_by_station_popularity", "station_popularity_"),
+                ],
+            )
+        )
         del load_predictions, load_report, window_sessions
         gc.collect()
 
