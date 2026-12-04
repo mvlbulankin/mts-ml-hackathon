@@ -631,7 +631,10 @@ def movement_baseline(
 
 
 def inactivity_baseline(
-    sessions: pd.DataFrame, quantile: float = 0.99, min_alert_gap_seconds: int = 3600
+    sessions: pd.DataFrame,
+    quantile: float = 0.99,
+    min_alert_gap_seconds: int = 3600,
+    return_all_intervals: bool = False,
 ) -> tuple[pd.DataFrame, dict]:
     """Оценивает необычно длинные наблюдаемые интервалы по статистикам обучающей выборки."""
     sessions = sessions.loc[
@@ -729,4 +732,8 @@ def inactivity_baseline(
             "not confirmed equipment downtime."
         ),
     }
+    if return_all_intervals:
+        report["station_statistics"] = station_statistics.to_dict(orient="records")
+        report["global_alert_threshold_seconds"] = global_threshold
+        return scored.reset_index(drop=True), report
     return alerts, report
