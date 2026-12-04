@@ -8,11 +8,10 @@ AGENTS.md
 CLAUDE.md
 skills-lock.json
 
-# Local datasets and documentation
+# Local datasets, issue tracker and documentation
 Shanghai-Telcome-Six-Months-DataSet/
-docs/*
-!docs/adr/
-!docs/adr/*.md
+/.scratch/
+/docs/
 /data/
 /artifacts/
 
