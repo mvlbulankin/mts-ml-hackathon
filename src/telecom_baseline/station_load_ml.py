@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from catboost import CatBoostRegressor
 
 from telecom_baseline.baselines import _station_hour_grid
 from telecom_baseline.data import SPLIT_BOUNDARIES
 from telecom_baseline.metrics import regression_metrics
+from telecom_baseline.ml_common import (
+    catboost_regression_metadata,
+    categorical_matrix,
+    make_catboost_regressor,
+)
 
 LOAD_FEATURES = [
     "station_id",
@@ -32,7 +36,9 @@ PREDICTION_COLUMNS = {
 
 def _build_load_features(station_hours: pd.DataFrame) -> pd.DataFrame:
     """Строит walk-forward признаки только по фактическим прошлым часам станции."""
-    features = station_hours.copy()
+    features = station_hours.loc[
+        :, ["station_id", "hour_start", "session_count", "split"]
+    ].copy()
     features["hour"] = features["hour_start"].dt.hour.astype("int8")
     features["day_of_week"] = features["hour_start"].dt.day_of_week.astype("int8")
     features["is_weekend"] = (features["day_of_week"] >= 5).astype("int8")
@@ -52,10 +58,7 @@ def _build_load_features(station_hours: pd.DataFrame) -> pd.DataFrame:
 
 
 def _model_features(features: pd.DataFrame) -> pd.DataFrame:
-    matrix = features.loc[:, LOAD_FEATURES].copy()
-    for column in CATEGORICAL_FEATURES:
-        matrix[column] = matrix[column].astype("string").fillna("missing")
-    return matrix
+    return categorical_matrix(features, LOAD_FEATURES, CATEGORICAL_FEATURES)
 
 
 def _prediction_metrics(predictions: pd.DataFrame) -> dict[str, dict]:
@@ -82,21 +85,19 @@ def station_load_ml_experiment(
         sessions, stations, end=pd.Timestamp(SPLIT_BOUNDARIES["test_start"])
     )
     features = _build_load_features(station_hours)
-    train = features.loc[features["split"] == "train"]
+    train = features.loc[features["split"] == "train"].copy()
     predictions = features.loc[features["split"] == "validation"].copy()
+    del station_hours, features
+    for column in set(LOAD_FEATURES) - set(CATEGORICAL_FEATURES):
+        train[column] = pd.to_numeric(train[column], errors="coerce").astype("float32")
+        predictions[column] = pd.to_numeric(predictions[column], errors="coerce").astype(
+            "float32"
+        )
     predictions["predicted_session_count"] = predictions["lag_168"].astype("int32")
     predictions["previous_day_prediction"] = predictions["lag_24"].astype("int32")
     if train.empty:
         raise ValueError("Station load ML experiment requires non-empty train data")
-    model = CatBoostRegressor(
-        iterations=iterations,
-        depth=6,
-        learning_rate=0.05,
-        loss_function="RMSE",
-        random_seed=seed,
-        verbose=False,
-        allow_writing_files=False,
-    )
+    model = make_catboost_regressor(seed, iterations)
     model.fit(
         _model_features(train),
         train["session_count"],
@@ -132,11 +133,7 @@ def station_load_ml_experiment(
     report = {
         "method": "past-only station-hour features and CatBoost RMSE",
         "validation_grid_rows": len(predictions),
-        "seed": seed,
-        "iterations": iterations,
-        "depth": 6,
-        "learning_rate": 0.05,
-        "loss_function": "RMSE",
+        **catboost_regression_metadata(seed, iterations),
         "feature_names": LOAD_FEATURES.copy(),
         "categorical_features": CATEGORICAL_FEATURES.copy(),
         "train_rows": len(train),

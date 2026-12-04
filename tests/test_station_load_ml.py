@@ -1,8 +1,10 @@
 import numpy as np
 import pandas as pd
+from test_duration_ml import make_duration_sessions
 
 from telecom_baseline.baselines import load_baseline
-from telecom_baseline.station_load_ml import station_load_ml_experiment
+from telecom_baseline.duration_ml import duration_ml_experiment
+from telecom_baseline.station_load_ml import LOAD_FEATURES, station_load_ml_experiment
 
 PREDICTION_METHODS = {"zero", "previous_day", "seasonal_week", "catboost"}
 
@@ -160,6 +162,33 @@ def test_all_models_use_exact_baseline_validation_rows_and_exclude_test() -> Non
     for metrics in report["metrics"]["validation"].values():
         assert metrics["rows"] == len(predictions)
         assert metrics["wape"] is not None
+
+
+def test_numeric_load_features_are_float32() -> None:
+    predictions, _ = station_load_ml_experiment(
+        make_load_sessions(), make_stations(), iterations=2
+    )
+
+    for column in set(LOAD_FEATURES) - {"station_id"}:
+        assert predictions[column].dtype == "float32"
+
+
+def test_catboost_config_is_shared_between_duration_and_load() -> None:
+    _, duration_report = duration_ml_experiment(make_duration_sessions(), iterations=2)
+    _, load_report = station_load_ml_experiment(
+        make_load_sessions(), make_stations(), iterations=2
+    )
+
+    expected = {
+        "seed": 42,
+        "iterations": 2,
+        "depth": 6,
+        "learning_rate": 0.05,
+        "loss_function": "RMSE",
+    }
+    for key, value in expected.items():
+        assert duration_report[key] == value
+        assert load_report[key] == value
 
 
 def test_station_load_output_is_deterministic() -> None:

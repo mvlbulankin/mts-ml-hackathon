@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from catboost import CatBoostRegressor
 
 from telecom_baseline.baselines import duration_baseline
 from telecom_baseline.metrics import regression_metrics
+from telecom_baseline.ml_common import (
+    catboost_regression_metadata,
+    categorical_matrix,
+    make_catboost_regressor,
+)
 
 DURATION_FEATURES = [
     "station_id",
@@ -139,10 +143,7 @@ def _build_duration_features(sessions: pd.DataFrame) -> pd.DataFrame:
 
 
 def _model_features(features: pd.DataFrame) -> pd.DataFrame:
-    matrix = features.loc[:, DURATION_FEATURES].copy()
-    for column in CATEGORICAL_FEATURES:
-        matrix[column] = matrix[column].astype("string").fillna("missing")
-    return matrix
+    return categorical_matrix(features, DURATION_FEATURES, CATEGORICAL_FEATURES)
 
 
 def duration_ml_experiment(
@@ -160,15 +161,7 @@ def duration_ml_experiment(
     if train.empty:
         raise ValueError("Duration ML experiment requires non-empty train data")
 
-    model = CatBoostRegressor(
-        iterations=iterations,
-        depth=6,
-        learning_rate=0.05,
-        loss_function="RMSE",
-        random_seed=seed,
-        verbose=False,
-        allow_writing_files=False,
-    )
+    model = make_catboost_regressor(seed, iterations)
     model.fit(
         _model_features(train),
         train["duration_seconds"],
@@ -240,8 +233,7 @@ def duration_ml_experiment(
         "method": "past-only user history features and CatBoost RMSE",
         "feature_names": DURATION_FEATURES.copy(),
         "categorical_features": CATEGORICAL_FEATURES.copy(),
-        "seed": seed,
-        "iterations": iterations,
+        **catboost_regression_metadata(seed, iterations),
         "train_rows": len(train),
         "activity_group_thresholds": {
             "low_upper_train_sessions": low_upper,
