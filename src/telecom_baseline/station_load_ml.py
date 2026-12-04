@@ -79,10 +79,22 @@ def station_load_ml_experiment(
     *,
     seed: int = 42,
     iterations: int = 100,
+    validation_start: str | pd.Timestamp | None = None,
+    validation_end: str | pd.Timestamp | None = None,
 ) -> tuple[pd.DataFrame, dict]:
     """Сравнивает CatBoost и сезонные бейзлайны на полной сетке validation."""
+    validation_start = pd.Timestamp(
+        SPLIT_BOUNDARIES["validation_start"] if validation_start is None else validation_start
+    )
+    validation_end = pd.Timestamp(
+        SPLIT_BOUNDARIES["test_start"] if validation_end is None else validation_end
+    )
     station_hours = _station_hour_grid(
-        sessions, stations, end=pd.Timestamp(SPLIT_BOUNDARIES["test_start"])
+        sessions,
+        stations,
+        end=validation_end,
+        validation_start=validation_start,
+        test_start=validation_end,
     )
     features = _build_load_features(station_hours)
     train = features.loc[features["split"] == "train"].copy()
@@ -132,6 +144,8 @@ def station_load_ml_experiment(
     }
     report = {
         "method": "past-only station-hour features and CatBoost RMSE",
+        "validation_start": validation_start.isoformat(),
+        "validation_end": validation_end.isoformat(),
         "validation_grid_rows": len(predictions),
         **catboost_regression_metadata(seed, iterations),
         "feature_names": LOAD_FEATURES.copy(),

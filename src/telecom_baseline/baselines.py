@@ -290,7 +290,12 @@ def _load_metrics(frame: pd.DataFrame, prediction_column: str | None) -> dict:
 
 
 def _station_hour_grid(
-    sessions: pd.DataFrame, stations: pd.DataFrame, *, end: str | pd.Timestamp | None = None
+    sessions: pd.DataFrame,
+    stations: pd.DataFrame,
+    *,
+    end: str | pd.Timestamp | None = None,
+    validation_start: str | pd.Timestamp | None = None,
+    test_start: str | pd.Timestamp | None = None,
 ) -> pd.DataFrame:
     """Строит полную сетку станция-час с фактическим числом начатых сессий."""
     sessions = sessions.loc[sessions["station_id"].notna(), ["station_id", "start_time"]].copy()
@@ -318,8 +323,10 @@ def _station_hour_grid(
         sort=False,
     )
     station_hours["session_count"] = station_hours["session_count"].fillna(0).astype("int32")
-    validation_start = pd.Timestamp(SPLIT_BOUNDARIES["validation_start"])
-    test_start = pd.Timestamp(SPLIT_BOUNDARIES["test_start"])
+    validation_start = pd.Timestamp(
+        SPLIT_BOUNDARIES["validation_start"] if validation_start is None else validation_start
+    )
+    test_start = pd.Timestamp(SPLIT_BOUNDARIES["test_start"] if test_start is None else test_start)
     station_hours["split"] = np.select(
         [
             station_hours["hour_start"] < validation_start,
