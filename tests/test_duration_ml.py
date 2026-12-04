@@ -1,3 +1,5 @@
+from statistics import median
+
 import numpy as np
 import pandas as pd
 
@@ -112,6 +114,48 @@ def test_overlapping_sessions_use_only_completed_history_at_current_start() -> N
     assert original_row["catboost_prediction_seconds"] == changed_row[
         "catboost_prediction_seconds"
     ]
+
+
+def test_tied_zero_duration_sessions_use_leave_one_out_medians() -> None:
+    sessions = make_duration_sessions()
+    train = sessions.loc[
+        (sessions["user_id"] == "user-a") & (sessions["split"] == "train")
+    ].copy()
+    train["duration_seconds"] = [10.0, 20.0, 20.0]
+    train["end_time"] = train["start_time"] + pd.to_timedelta(
+        train["duration_seconds"], unit="s"
+    )
+    tied_start = pd.Timestamp("2014-10-01 08:00:00")
+    tied_ids = [101, 102, 103]
+    tied_sessions = pd.DataFrame(
+        {
+            "session_id": tied_ids,
+            "user_id": "user-a",
+            "station_id": pd.Series([11] * 3, dtype="Int32"),
+            "split": pd.Series(["validation"] * 3, dtype="category"),
+            "duration_seconds": 0.0,
+            "start_time": tied_start,
+            "end_time": tied_start,
+        }
+    )
+    sessions = pd.concat([train, tied_sessions], ignore_index=True)
+    expected_medians = {
+        current_id: median(
+            [10.0, 20.0, 20.0]
+            + [0.0 for other_id in tied_ids if other_id != current_id]
+        )
+        for current_id in tied_ids
+    }
+    assert expected_medians == dict.fromkeys(tied_ids, 10.0)
+
+    predictions, _ = duration_ml_experiment(sessions, iterations=5)
+
+    actual_medians = predictions.set_index("session_id")[
+        "expanding_median_duration_seconds"
+    ].to_dict()
+    assert actual_medians == expected_medians
+    assert predictions["previous_duration_seconds"].eq(0.0).all()
+    assert predictions["gap_seconds"].eq(0.0).all()
 
 
 def test_future_session_changes_do_not_change_earlier_predictions() -> None:

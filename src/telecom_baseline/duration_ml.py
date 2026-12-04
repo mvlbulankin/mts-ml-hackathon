@@ -99,15 +99,37 @@ def _build_duration_features(sessions: pd.DataFrame) -> pd.DataFrame:
         current_in_median = (
             has_history & (self_positions >= 0) & (selected_positions > self_positions)
         )
-        for offset in np.flatnonzero(current_in_median):
-            current_row = user_rows[offset]
-            eligible_rows = history_rows[: history_positions[offset] + 1]
-            durations = history.loc[eligible_rows, "duration_seconds"].drop(
-                index=current_row
+        affected_offsets = np.flatnonzero(current_in_median)
+        for history_position in np.unique(history_positions[affected_offsets]):
+            offsets = affected_offsets[
+                history_positions[affected_offsets] == history_position
+            ]
+            current_rows = user_rows[offsets]
+            eligible_rows = history_rows[: history_position + 1]
+            durations = history.loc[eligible_rows, "duration_seconds"].dropna()
+            sorted_durations = np.sort(
+                durations.to_numpy(dtype=float, na_value=np.nan)
             )
-            ordered.at[current_row, "expanding_median_duration_seconds"] = (
-                durations.median()
+            current_durations = history.loc[current_rows, "duration_seconds"].to_numpy(
+                dtype=float, na_value=np.nan
             )
+            has_current_duration = ~np.isnan(current_durations)
+            removal_ranks = np.searchsorted(
+                sorted_durations, current_durations, side="left"
+            )
+            remaining_counts = len(sorted_durations) - has_current_duration
+            lower_indices = (remaining_counts - 1) // 2
+            upper_indices = remaining_counts // 2
+            lower_indices += has_current_duration & (lower_indices >= removal_ranks)
+            upper_indices += has_current_duration & (upper_indices >= removal_ranks)
+            medians = np.full(len(offsets), np.nan)
+            nonempty = remaining_counts > 0
+            # Удаляем текущее значение по рангу, не перестраивая префикс для каждой строки.
+            medians[nonempty] = (
+                sorted_durations[lower_indices[nonempty]]
+                + sorted_durations[upper_indices[nonempty]]
+            ) / 2
+            ordered.loc[current_rows, "expanding_median_duration_seconds"] = medians
 
     ordered["previous_station_id"] = ordered["previous_station_id"].astype("Int32")
     ordered["gap_seconds"] = (
