@@ -466,7 +466,7 @@ def user_clustering(
         sessions["duration_seconds"] >= 0
     )
     sessions["missing_coordinate"] = sessions["station_id"].isna()
-    sessions["weekend_session"] = sessions["start_time"].dt.dayofweek >= 5
+    sessions["weekend_session"] = sessions["start_time"].dt.day_of_week >= 5
     sessions["night_session"] = sessions["start_time"].dt.hour < 6
 
     features = (
