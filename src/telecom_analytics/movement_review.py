@@ -51,7 +51,7 @@ def movement_anomaly_review(
     Returns:
         Пару ``(review, report)``. Review содержит признак ``review_group`` и отношение скорости к
         порогу. Report включает квоты, размер кандидатского пула и alert rate исходного правила.
-        November не используется, precision/recall намеренно не сообщаются.
+        November не используется. Precision/recall не сообщаются, потому что разметки нет.
 
     Raises:
         ValueError: Если ``review_size`` вне диапазона 30–50.

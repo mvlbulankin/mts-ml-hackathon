@@ -136,7 +136,7 @@ def normalize_sessions(raw: pd.DataFrame, session_id_start: int = 0) -> pd.DataF
     Функция нормализует имена и типы, очищает ``user_id`` от пробелов, создаёт последовательный
     ``session_id`` начиная с ``session_id_start``, вычисляет ``duration_seconds`` и назначает split.
     Некорректные даты и координаты становятся NaT/NaN. Дубликаты, отрицательные длительности и
-    строки ``out_of_scope`` намеренно не удаляются на этом этапе.
+    строки ``out_of_scope`` остаются: по одной схеме источника нельзя признать их ошибками.
 
     Args:
         raw: DataFrame с исходными именами столбцов из ``SOURCE_COLUMNS``.

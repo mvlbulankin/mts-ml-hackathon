@@ -3,8 +3,8 @@
 Учебный hackathon-проект по кейсу **Predictive Network Degradation & Root Cause**.
 Основной результат - последовательный ноутбук [`notebooks/solution.ipynb`](notebooks/solution.ipynb):
 от исходных сессий и простых бейзлайнов до rolling-origin выбора моделей и однократной November-оценки.
-Проект использует **Python 3.12, pandas, NumPy, scikit-learn, CatBoost и uv**; production-сервис,
-MLflow и отдельное хранилище prediction-артефактов намеренно не создаются.
+Проект использует **Python 3.12, pandas, NumPy, scikit-learn, CatBoost и uv**. В нём нет
+production-сервиса, MLflow и отдельного хранилища prediction-артефактов.
 
 ## Быстрый старт
 
@@ -37,8 +37,8 @@ data/processed/
 
 ## Главы и последовательность ноутбука
 
-Для сквозного воспроизведения и защиты используется **один ноутбук с одним kernel**. Оглавление и
-явные главы соответствуют шести задачам хакатона; отдельные stage/task notebooks не создаются.
+`solution.ipynb` содержит решение всех шести задач и выполняется последовательно в одном kernel.
+Ссылки в оглавлении ведут к разделам, соответствующим пунктам задания. Других ноутбуков в проекте нет.
 
 - **Вводная часть:** подготовка сессий, стабильные `station_id`, EDA и хронологический split:
   train June–September, validation October, test November.
@@ -92,7 +92,7 @@ notebooks/
 └── solution.ipynb                 # последовательный отчёт и финальные метрики
 src/telecom_analytics/
 ├── data.py                        # XLSX → CSV, типы, station_id и split
-├── baselines.py                   # прозрачные бейзлайны задач
+├── baselines.py                   # бейзлайны и правила для каждой задачи
 ├── metrics.py                     # MAE/RMSE/WAPE и Top-K/MRR
 ├── duration_ml.py                 # past-only длительность
 ├── station_load_ml.py             # walk-forward прокси нагрузки
