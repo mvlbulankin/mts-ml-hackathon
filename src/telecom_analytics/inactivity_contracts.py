@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pandas as pd
 
-from telecom_baseline.baselines import inactivity_baseline
-from telecom_baseline.data import SPLIT_BOUNDARIES
+from telecom_analytics.baselines import inactivity_baseline
+from telecom_analytics.data import SPLIT_BOUNDARIES
 
 
 def _current_inactivity_intervals(

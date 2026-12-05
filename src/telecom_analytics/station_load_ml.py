@@ -3,10 +3,10 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from telecom_baseline.baselines import _station_hour_grid
-from telecom_baseline.data import SPLIT_BOUNDARIES
-from telecom_baseline.metrics import regression_metrics
-from telecom_baseline.ml_common import (
+from telecom_analytics.baselines import _station_hour_grid
+from telecom_analytics.data import SPLIT_BOUNDARIES
+from telecom_analytics.metrics import regression_metrics
+from telecom_analytics.ml_common import (
     catboost_regression_metadata,
     categorical_matrix,
     make_catboost_regressor,

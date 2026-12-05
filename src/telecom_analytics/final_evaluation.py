@@ -5,11 +5,11 @@ import gc
 import numpy as np
 import pandas as pd
 
-from telecom_baseline.baselines import movement_baseline, next_station_baseline
-from telecom_baseline.duration_ml import duration_ml_experiment
-from telecom_baseline.inactivity_contracts import inactivity_gap_contracts
-from telecom_baseline.rolling_validation import _experiment_metric_rows
-from telecom_baseline.station_load_ml import station_load_ml_experiment
+from telecom_analytics.baselines import movement_baseline, next_station_baseline
+from telecom_analytics.duration_ml import duration_ml_experiment
+from telecom_analytics.inactivity_contracts import inactivity_gap_contracts
+from telecom_analytics.rolling_validation import _experiment_metric_rows
+from telecom_analytics.station_load_ml import station_load_ml_experiment
 
 FINAL_WINDOW = {
     "window": "november",

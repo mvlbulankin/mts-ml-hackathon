@@ -1502,7 +1502,7 @@ wheels = [
 ]
 
 [[package]]
-name = "telecom-baseline"
+name = "telecom-analytics"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

@@ -19,7 +19,7 @@ PRE_FINAL_TEST_DISPLAY_CELLS = [
 
 
 def _notebook_code() -> dict[str, str]:
-    path = Path(__file__).parents[1] / "notebooks" / "baseline.ipynb"
+    path = Path(__file__).parents[1] / "notebooks" / "solution.ipynb"
     notebook = json.loads(path.read_text())
     return {
         cell["id"]: "".join(cell["source"])

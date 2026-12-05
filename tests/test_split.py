@@ -1,6 +1,6 @@
 import pandas as pd
 
-from telecom_baseline.data import assign_split
+from telecom_analytics.data import assign_split
 
 
 def test_split_boundaries_are_exclusive() -> None:

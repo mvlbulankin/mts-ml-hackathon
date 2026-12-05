@@ -1,7 +1,7 @@
 import pandas as pd
 
-from telecom_baseline.baselines import next_station_baseline
-from telecom_baseline.next_station_ml import next_station_change_ml_experiment
+from telecom_analytics.baselines import next_station_baseline
+from telecom_analytics.next_station_ml import next_station_change_ml_experiment
 
 
 def make_next_station_sessions() -> pd.DataFrame:

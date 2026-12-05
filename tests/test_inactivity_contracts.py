@@ -1,6 +1,6 @@
 import pandas as pd
 
-from telecom_baseline.inactivity_contracts import inactivity_gap_contracts
+from telecom_analytics.inactivity_contracts import inactivity_gap_contracts
 
 
 def make_inactivity_sessions() -> pd.DataFrame:

@@ -1,7 +1,7 @@
 import pandas as pd
 from test_rolling_validation import make_rolling_sessions, make_rolling_stations
 
-from telecom_baseline.final_evaluation import final_november_evaluation
+from telecom_analytics.final_evaluation import final_november_evaluation
 
 
 def make_final_sessions() -> pd.DataFrame:

@@ -6,7 +6,7 @@ from sklearn.metrics import adjusted_rand_score
 from sklearn.metrics.pairwise import euclidean_distances
 from sklearn.preprocessing import StandardScaler
 
-from telecom_baseline.baselines import RAW_FEATURES, model_matrix, user_clustering
+from telecom_analytics.baselines import RAW_FEATURES, model_matrix, user_clustering
 
 MONTH_WINDOWS = {
     "august": ("2014-08-01", "2014-09-01"),

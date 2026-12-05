@@ -4,13 +4,13 @@ import numpy as np
 import pandas as pd
 from catboost import CatBoostClassifier
 
-from telecom_baseline.baselines import (
+from telecom_analytics.baselines import (
     build_candidate_map,
     haversine_km,
     next_station_baseline,
     prediction_matrix,
 )
-from telecom_baseline.metrics import ranking_metrics
+from telecom_analytics.metrics import ranking_metrics
 
 NEXT_STATION_FEATURES = [
     "current_station_id",

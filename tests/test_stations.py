@@ -1,6 +1,6 @@
 import pandas as pd
 
-from telecom_baseline.data import attach_station_ids, make_station_table
+from telecom_analytics.data import attach_station_ids, make_station_table
 
 
 def test_station_ids_are_stable_and_preserve_missing_coordinates() -> None:

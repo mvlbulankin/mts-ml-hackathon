@@ -3,9 +3,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from telecom_baseline.baselines import duration_baseline
-from telecom_baseline.metrics import regression_metrics
-from telecom_baseline.ml_common import (
+from telecom_analytics.baselines import duration_baseline
+from telecom_analytics.metrics import regression_metrics
+from telecom_analytics.ml_common import (
     catboost_regression_metadata,
     categorical_matrix,
     make_catboost_regressor,

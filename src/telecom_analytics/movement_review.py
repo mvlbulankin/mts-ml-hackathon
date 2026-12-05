@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from telecom_baseline.baselines import movement_baseline
+from telecom_analytics.baselines import movement_baseline
 
 
 def _review_group_sizes(

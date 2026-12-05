@@ -1,6 +1,6 @@
 import pandas as pd
 
-from telecom_baseline.data import normalize_sessions
+from telecom_analytics.data import normalize_sessions
 
 
 def test_normalize_sessions_builds_traceable_session_rows() -> None:

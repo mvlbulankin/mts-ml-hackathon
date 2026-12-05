@@ -6,8 +6,8 @@ from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 from sklearn.preprocessing import StandardScaler
 
-from telecom_baseline.data import SPLIT_BOUNDARIES
-from telecom_baseline.metrics import ranking_metrics, regression_metrics
+from telecom_analytics.data import SPLIT_BOUNDARIES
+from telecom_analytics.metrics import ranking_metrics, regression_metrics
 
 # ---------------------------------------------------------------------------
 # Session duration

@@ -1,6 +1,6 @@
 import pandas as pd
 
-from telecom_baseline.baselines import predict_duration_from_medians
+from telecom_analytics.baselines import predict_duration_from_medians
 
 
 def test_duration_prediction_uses_hierarchical_fallbacks() -> None:

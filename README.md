@@ -1,7 +1,7 @@
 # Shanghai Telecom — воспроизводимые ML-эксперименты
 
 Учебный hackathon-проект по кейсу **Predictive Network Degradation & Root Cause**.
-Основной результат — последовательный ноутбук [`notebooks/baseline.ipynb`](notebooks/baseline.ipynb):
+Основной результат — последовательный ноутбук [`notebooks/solution.ipynb`](notebooks/solution.ipynb):
 от исходных сессий и простых бейзлайнов до rolling-origin выбора моделей и однократной November-оценки.
 Проект использует **Python 3.12, pandas, NumPy, scikit-learn, CatBoost и uv**; production-сервис,
 MLflow и отдельное хранилище prediction-артефактов намеренно не создаются.
@@ -12,13 +12,13 @@ MLflow и отдельное хранилище prediction-артефактов 
 uv sync --frozen
 uv run pytest
 uv run ruff check src tests
-uv run jupyter lab notebooks/baseline.ipynb
+uv run jupyter lab notebooks/solution.ipynb
 ```
 
 Полное воспроизведение ноутбука:
 
 ```bash
-uv run jupyter nbconvert --to notebook --execute --inplace notebooks/baseline.ipynb \
+uv run jupyter nbconvert --to notebook --execute --inplace notebooks/solution.ipynb \
   --ExecutePreprocessor.timeout=3600
 ```
 
@@ -35,24 +35,26 @@ data/processed/
 в первой кодовой ячейке ноутбука. Исходные и подготовленные данные исключены из Git. Полное
 выполнение занимает около семи минут на текущем окружении и требует примерно 12–13 GB RAM.
 
-## Протокол и последовательность ноутбука
+## Главы и последовательность ноутбука
 
-1. **Загрузка и аудит:** объединённые сессии, стабильные `station_id`, пропуски и длительности.
-2. **Хронологический split:** первичные эксперименты — train June–September, validation October,
-   test November.
-3. **Длительность:** глобальная и иерархические медианы, затем past-only CatBoost в начале сессии.
-4. **Следующая станция:** transition, popularity и persistence; отдельный эксперимент для реальных
-   смен с ограниченными кандидатами и бинарным ранкером.
-5. **Прокси нагрузки:** полная сетка станция-час без downsampling, нулевой/дневной/недельный
-   бейзлайны и walk-forward CatBoost.
-6. **Кластеризация:** KMeans и проверка профилей/ARI на соседних месяцах без доверия к номерам меток.
-7. **Аномалии перемещений:** физическое правило и обзор 40 топовых, пограничных и случайных сигналов.
-8. **Наблюдаемая неактивность:** отдельно регрессия завершённых интервалов и hourly сигнал по
-   текущему незавершённому интервалу.
-9. **Rolling-origin:** окна June–July→August, June–August→September и June–September→October с
-   неизменной конфигурацией моделей.
-10. **Финал:** однократная оценка выбранных решений на November после обучения на June–October.
-11. **Итоги:** baseline→ML→изменение, критичные срезы, неудачные эксперименты и ограничения.
+Для сквозного воспроизведения и защиты используется **один ноутбук с одним kernel**. Оглавление и
+явные главы соответствуют шести задачам хакатона; отдельные stage/task notebooks не создаются.
+
+- **Вводная часть:** подготовка сессий, стабильные `station_id`, EDA и хронологический split:
+  train June–September, validation October, test November.
+- **Задача 1 — длительность и следующая станция:** медианные бейзлайны и past-only CatBoost;
+  transition, popularity и persistence; отдельный ранкер реальных смен.
+- **Задача 2 — прокси нагрузки:** полная сетка станция-час без downsampling, нулевой/дневной/недельный
+  бейзлайны и walk-forward CatBoost.
+- **Задача 3 — кластеризация:** KMeans и проверка профилей/ARI на соседних месяцах без доверия к
+  номерам меток.
+- **Задача 4 — аномалии перемещений:** физическое правило и обзор 40 топовых, пограничных и случайных
+  сигналов.
+- **Задача 5 — наблюдаемая неактивность:** регрессия длительности завершённых интервалов.
+- **Задача 6 — сигнал длительной наблюдаемой неактивности:** hourly сигнал по текущему
+  незавершённому интервалу, не смешанный с завершёнными gap.
+- **Заключительная часть:** rolling-origin окна June–July→August, June–August→September и
+  June–September→October; затем однократная November-оценка после обучения на June–October и итоги.
 
 Промежуточные прогнозы остаются DataFrame в ноутбуке и не записываются в отдельные файлы. До финала
 November не используется для выбора признаков, моделей или порогов.
@@ -87,8 +89,8 @@ November не используется для выбора признаков, �
 
 ```text
 notebooks/
-└── baseline.ipynb                 # последовательный отчёт и финальные метрики
-src/telecom_baseline/
+└── solution.ipynb                 # последовательный отчёт и финальные метрики
+src/telecom_analytics/
 ├── data.py                        # XLSX → CSV, типы, station_id и split
 ├── baselines.py                   # прозрачные бейзлайны задач
 ├── metrics.py                     # MAE/RMSE/WAPE и Top-K/MRR

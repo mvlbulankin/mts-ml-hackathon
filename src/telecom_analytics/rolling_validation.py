@@ -5,8 +5,8 @@ import gc
 import numpy as np
 import pandas as pd
 
-from telecom_baseline.duration_ml import duration_ml_experiment
-from telecom_baseline.station_load_ml import station_load_ml_experiment
+from telecom_analytics.duration_ml import duration_ml_experiment
+from telecom_analytics.station_load_ml import station_load_ml_experiment
 
 ROLLING_WINDOWS = [
     {

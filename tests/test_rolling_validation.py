@@ -1,6 +1,6 @@
 import pandas as pd
 
-from telecom_baseline.rolling_validation import rolling_origin_validation
+from telecom_analytics.rolling_validation import rolling_origin_validation
 
 
 def make_rolling_sessions() -> pd.DataFrame:

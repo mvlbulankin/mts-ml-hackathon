@@ -3,7 +3,7 @@ from statistics import median
 import numpy as np
 import pandas as pd
 
-from telecom_baseline.duration_ml import duration_ml_experiment
+from telecom_analytics.duration_ml import duration_ml_experiment
 
 
 def make_duration_sessions() -> pd.DataFrame:

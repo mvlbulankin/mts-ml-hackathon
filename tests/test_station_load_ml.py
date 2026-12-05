@@ -2,9 +2,9 @@ import numpy as np
 import pandas as pd
 from test_duration_ml import make_duration_sessions
 
-from telecom_baseline.baselines import load_baseline
-from telecom_baseline.duration_ml import duration_ml_experiment
-from telecom_baseline.station_load_ml import LOAD_FEATURES, station_load_ml_experiment
+from telecom_analytics.baselines import load_baseline
+from telecom_analytics.duration_ml import duration_ml_experiment
+from telecom_analytics.station_load_ml import LOAD_FEATURES, station_load_ml_experiment
 
 PREDICTION_METHODS = {"zero", "previous_day", "seasonal_week", "catboost"}
 
