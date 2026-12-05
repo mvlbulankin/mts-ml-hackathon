@@ -17,7 +17,7 @@ REGRESSION_PARAMETERS = {
 
 
 def catboost_regression_metadata(seed: int, iterations: int) -> dict:
-    """Возвращает конфигурацию регрессора для включения в машинно-читаемый отчёт.
+    """Возвращает конфигурацию регрессора для report.
 
     Args:
         seed: Зафиксированный random seed эксперимента.

@@ -4,9 +4,9 @@ from pathlib import Path
 PRE_FINAL_BASELINE_CALLS = {
     "2fdecf11": "duration_baseline(pre_final_sessions)",
     "5a3cdbf2": "next_station_baseline(pre_final_sessions, top_k=5)",
-    "080cb77c": "load_baseline(pre_final_sessions, stations)",
+    "080cb77c": "station_load_ml_experiment(",
     "fc436afd": "movement_baseline(pre_final_sessions)",
-    "77ec0246": "inactivity_baseline(pre_final_sessions)",
+    "77ec0246": "inactivity_gap_contracts(pre_final_sessions, stations)",
 }
 PRE_FINAL_TEST_DISPLAY_CELLS = [
     "2fdecf11",
@@ -15,6 +15,9 @@ PRE_FINAL_TEST_DISPLAY_CELLS = [
     "f440b77a",
     "fc436afd",
     "77ec0246",
+    "a07c0902",
+    "a15a0002",
+    "a15a0003",
 ]
 
 

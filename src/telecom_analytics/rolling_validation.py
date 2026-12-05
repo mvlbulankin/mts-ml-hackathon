@@ -246,8 +246,8 @@ def rolling_origin_validation(
     Returns:
         Пару ``(metrics, report)``. Metrics - длинная таблица ``task/window/slice/method`` с числом
         строк и MAE/RMSE/WAPE. Report содержит средние значения, дельты ``catboost - baseline``,
-        решения по окнам и критичным срезам и выбранный метод. Next-station ranker не проходит сюда
-        после неудачной October validation; November остаётся нетронутым.
+        решения по окнам и критичным срезам и выбранный метод. Next-station кандидаты отклонены в
+        предварительных хронологических экспериментах; November остаётся нетронутым.
     """
     metric_rows = []
     for window in ROLLING_WINDOWS:
@@ -317,7 +317,12 @@ def rolling_origin_validation(
         "next_station": {
             "rolling_evaluated": False,
             "selected_method": "transition/persistence",
-            "reason": "The change ranker did not improve all-transition validation metrics.",
+            "reason": (
+                "The two-stage gate did not improve all-transition chronological validation. "
+                "The inner-train threshold experiment selected the always-stay boundary and "
+                "did not improve real-change MRR on October."
+            ),
+            "november_test_used": False,
         },
         "november_test_used": False,
     }

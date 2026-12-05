@@ -1,8 +1,9 @@
 """Однократная November-оценка заранее зафиксированного состава решений.
 
 CatBoost выбран для длительности и прокси нагрузки, transition/persistence - для следующей станции.
-Модуль также оценивает контракты неактивности и физическое правило перемещений. Он не выбирает новые
-признаки или пороги по November и не сохраняет обученные модели.
+Модуль также оценивает контракты неактивности и физическое правило перемещений. Отклонённые
+conditional ranker и двухстадийный gate повторно на November не оцениваются. Модуль не выбирает
+новые признаки или пороги по November и не сохраняет обученные модели.
 """
 
 from __future__ import annotations
@@ -30,9 +31,8 @@ def _final_sessions(sessions: pd.DataFrame) -> pd.DataFrame:
     """Формирует June–October train и November evaluation для финального прогона.
 
     November технически получает метку ``validation``, потому что предметные эксперименты
-    переиспользуют свой validation-интерфейс. В report этот период остаётся финальным November test;
-    исходный split
-    вне возвращаемой копии не изменяется.
+    используют validation-интерфейс. В report этот период остаётся финальным November test.
+    Исходный split вне возвращаемой копии не изменяется.
     """
     train_start = pd.Timestamp(FINAL_WINDOW["train_start"])
     validation_start = pd.Timestamp(FINAL_WINDOW["validation_start"])
@@ -55,7 +55,7 @@ def final_november_evaluation(
 
     Длительность и нагрузка обучаются на June–October с прежними признаками и конфигурацией. Их
     бейзлайны переобучаются и сравниваются на тех же November-строках. Для следующей станции
-    вызывается только бейзлайн: отклонённый change ranker повторно на test не оценивается. Для
+    вызывается только бейзлайн: отклонённые ML-кандидаты повторно на test не оцениваются. Для
     неактивности и перемещений вычисляются заранее выбранные контракты; кластеризация не имеет
     отдельной финальной predictive-метрики.
 
@@ -69,9 +69,9 @@ def final_november_evaluation(
         Пару ``(metrics, report)``. Metrics имеет тот же длинный формат, что и rolling-validation.
         Report собирает November-метрики задач, срезы, выбранные решения и ограничения.
 
-    Функция не ведёт глобальный счётчик запусков и не проверяет rolling report. Вызывающий код
-    должен заранее зафиксировать решения и не использовать повторную оценку для их выбора. В
-    ``solution.ipynb`` тест проверяет, что вызов встречается один раз.
+    Функция не ведёт глобальный счётчик запусков и не проверяет rolling report. Решения должны быть
+    зафиксированы до вызова. Повторная оценка не используется для их изменения. В ``solution.ipynb``
+    тест проверяет, что вызов встречается один раз.
     """
     final_sessions = _final_sessions(sessions)
     metric_rows = []
@@ -141,8 +141,9 @@ def final_november_evaluation(
             "selected_method": "transition/persistence",
             "ml_evaluated": False,
             "reason": (
-                "The change ranker improved real changes but degraded all-transition "
-                "validation metrics and was rejected before final evaluation."
+                "The conditional ranker and two-stage gate improved parts of real-change "
+                "ranking but failed all-transition chronological validation and were rejected "
+                "before final evaluation."
             ),
             "metrics": next_report["metrics"]["validation"],
         },

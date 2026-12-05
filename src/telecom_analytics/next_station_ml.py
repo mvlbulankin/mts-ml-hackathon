@@ -1,16 +1,19 @@
-"""Экспериментальный ранкер кандидатов для реальной смены станции.
+"""Кандидатский ранкер и двухстадийный эксперимент следующей станции.
 
 Вместо multiclass на все станции формируется небольшой train-набор кандидатов, а CatBoostClassifier
-оценивает пары «контекст пользователя → кандидатская станция». Обучение идёт только на реальных
-сменах, но оценивается на всех validation-переходах: отдельного классификатора вероятности смены
-нет. Этот эксперимент не вошёл в финальный состав моделей согласно ADR-0004.
+оценивает пары «контекст пользователя → кандидатская станция». Первая модель обучается только на
+реальных сменах; вторая добавляет stay/change gate на всех переходах и собирает единый Top-K.
+Обе сравниваются с transition/persistence на одних validation-строках без November.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 import pandas as pd
 from catboost import CatBoostClassifier
+from sklearn.metrics import average_precision_score, roc_auc_score
 
 from telecom_analytics.baselines import (
     build_candidate_map,
@@ -53,8 +56,10 @@ CONTEXT_FEATURES = [
         "candidate_direction_degrees",
     }
 ]
-NUMERIC_FEATURES = [
-    column for column in NEXT_STATION_FEATURES if column not in CATEGORICAL_FEATURES
+GATE_CATEGORICAL_FEATURES = [
+    "current_station_id",
+    "previous_station_id",
+    "previous_previous_station_id",
 ]
 EVALUATION_BATCH_ROWS = 25_000
 
@@ -159,6 +164,55 @@ def _make_candidate_statistics(
     }
 
 
+@dataclass
+class _NextStationData:
+    """Внутреннее состояние conditional ranker и stay/change gate одного эксперимента."""
+
+    scoped: pd.DataFrame
+    targets: pd.DataFrame
+    candidate_k: int
+    candidate_map: dict[int, list[int]]
+    global_candidates: list[int]
+    statistics: dict[str, np.ndarray]
+
+    @property
+    def train_targets(self) -> pd.DataFrame:
+        return self.targets.loc[self.targets["split"] == "train"]
+
+
+def _prepare_experiment(
+    sessions: pd.DataFrame, stations: pd.DataFrame, candidate_k: int
+) -> _NextStationData:
+    """Строит таргеты и кандидатов один раз на всём доступном train без November."""
+    scoped = sessions.loc[
+        sessions["split"].isin(["train", "validation"]),
+        ["session_id", "user_id", "station_id", "split", "start_time", "end_time"],
+    ].copy()
+    targets = _next_station_targets(scoped)
+    transitions = (
+        targets.loc[targets["split"] == "train"]
+        .groupby(["current_station_id", "next_station_id"], observed=True)
+        .size()
+        .rename("transition_count")
+        .reset_index()
+    )
+    candidate_map, global_candidates = build_candidate_map(transitions, candidate_k)
+    station_count = max(
+        int(targets["current_station_id"].max()),
+        int(targets["next_station_id"].max()),
+        int(stations["station_id"].max()),
+    ) + 1
+    statistics = _make_candidate_statistics(transitions, stations, station_count)
+    return _NextStationData(
+        scoped=scoped,
+        targets=targets,
+        candidate_k=candidate_k,
+        candidate_map=candidate_map,
+        global_candidates=global_candidates,
+        statistics=statistics,
+    )
+
+
 def _add_candidate_features(
     pairs: pd.DataFrame, statistics: dict[str, np.ndarray]
 ) -> pd.DataFrame:
@@ -198,15 +252,61 @@ def _add_candidate_features(
     return pairs
 
 
-def _model_features(features: pd.DataFrame) -> pd.DataFrame:
-    matrix = features.loc[:, NEXT_STATION_FEATURES].copy()
-    for column in CATEGORICAL_FEATURES:
+def _model_features(
+    features: pd.DataFrame,
+    feature_names: list[str] = NEXT_STATION_FEATURES,
+    categorical_features: list[str] = CATEGORICAL_FEATURES,
+) -> pd.DataFrame:
+    """Приводит выбранный набор признаков к типам CatBoost."""
+    matrix = features.loc[:, feature_names].copy()
+    numeric_features = [column for column in feature_names if column not in categorical_features]
+    for column in categorical_features:
         matrix[column] = pd.to_numeric(matrix[column], errors="coerce").fillna(-1).astype(
             "int32"
         )
-    for column in NUMERIC_FEATURES:
+    for column in numeric_features:
         matrix[column] = pd.to_numeric(matrix[column], errors="coerce").astype("float32")
     return matrix
+
+
+def _fit_change_gate(
+    targets: pd.DataFrame, seed: int, iterations: int
+) -> CatBoostClassifier | float:
+    train = targets.loc[targets["split"] == "train"]
+    labels = train["is_real_change"].astype("int8")
+    if labels.nunique() < 2:
+        return float(labels.iloc[0])
+    model = CatBoostClassifier(
+        iterations=iterations,
+        depth=6,
+        learning_rate=0.05,
+        loss_function="Logloss",
+        random_seed=seed,
+        verbose=False,
+        allow_writing_files=False,
+    )
+    model.fit(
+        _model_features(train, CONTEXT_FEATURES, GATE_CATEGORICAL_FEATURES),
+        labels,
+        cat_features=GATE_CATEGORICAL_FEATURES,
+    )
+    return model
+
+
+def _change_probabilities(
+    model: CatBoostClassifier | float, contexts: pd.DataFrame
+) -> np.ndarray:
+    if isinstance(model, float):
+        return np.full(len(contexts), model, dtype="float64")
+    probabilities = np.empty(len(contexts), dtype="float64")
+    for start in range(0, len(contexts), EVALUATION_BATCH_ROWS):
+        end = min(start + EVALUATION_BATCH_ROWS, len(contexts))
+        probabilities[start:end] = model.predict_proba(
+            _model_features(
+                contexts.iloc[start:end], CONTEXT_FEATURES, GATE_CATEGORICAL_FEATURES
+            )
+        )[:, 1]
+    return probabilities
 
 
 def _candidate_pairs(
@@ -240,6 +340,87 @@ def _ranking_report(
         else:
             reports[method] = ranking_metrics(target, matrix)
     return reports
+
+
+def _baseline_comparison(
+    data: _NextStationData, evaluation: pd.DataFrame, top_k: int
+) -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
+    """Собирает строки оценки, cold-флаги и baseline-матрицы общего эксперимента."""
+    baseline_predictions, baseline_report = next_station_baseline(data.scoped, top_k=top_k)
+    baseline_predictions = baseline_predictions.loc[
+        baseline_predictions["split"] == "validation"
+    ].rename(
+        columns={
+            f"predicted_station_{rank}": f"transition_station_{rank}"
+            for rank in range(1, top_k + 1)
+        }
+    )
+    predictions = evaluation.merge(
+        baseline_predictions.drop(columns=["split", "next_station_id"]),
+        on="session_id",
+        how="inner",
+        validate="one_to_one",
+        sort=False,
+    )
+    train_sessions = data.scoped.loc[
+        (data.scoped["split"] == "train")
+        & data.scoped["station_id"].notna()
+        & data.scoped["user_id"].notna()
+    ]
+    predictions["is_cold_user"] = ~predictions["user_id"].isin(
+        train_sessions["user_id"].unique()
+    )
+    predictions["is_cold_station"] = ~predictions["current_station_id"].isin(
+        train_sessions["station_id"].unique()
+    )
+    transition_matrix = predictions.loc[
+        :, [f"transition_station_{rank}" for rank in range(1, top_k + 1)]
+    ].to_numpy(dtype="int32")
+    global_candidates = baseline_report["global_candidates"]
+    persistence_map = {
+        int(station_id): [int(station_id)]
+        + [value for value in global_candidates if value != int(station_id)]
+        for station_id in predictions["current_station_id"].unique()
+    }
+    persistence_matrix = prediction_matrix(
+        predictions["current_station_id"].to_numpy(dtype="int32"),
+        persistence_map,
+        global_candidates,
+        top_k,
+    )
+    return predictions, {
+        "station_transition": transition_matrix,
+        "persistence": persistence_matrix,
+    }
+
+
+def _metric_sections(
+    predictions: pd.DataFrame, matrices: dict[str, np.ndarray]
+) -> dict[str, dict]:
+    """Вычисляет общие, real-change и cold/warm срезы на одних predictions."""
+    target = predictions["next_station_id"].to_numpy(dtype="int32")
+    actual_change = predictions["is_real_change"].to_numpy(dtype=bool)
+    cold_masks = {
+        "cold_users": predictions["is_cold_user"].to_numpy(),
+        "warm_users": ~predictions["is_cold_user"].to_numpy(),
+        "cold_stations": predictions["is_cold_station"].to_numpy(),
+        "warm_stations": ~predictions["is_cold_station"].to_numpy(),
+    }
+    return {
+        "metrics": {"validation": _ranking_report(target, matrices)},
+        "metrics_by_target": {
+            "real_changes": _ranking_report(
+                target[actual_change],
+                {name: matrix[actual_change] for name, matrix in matrices.items()},
+            )
+        },
+        "metrics_by_cold_start": {
+            group: _ranking_report(
+                target[mask], {name: matrix[mask] for name, matrix in matrices.items()}
+            )
+            for group, mask in cold_masks.items()
+        },
+    }
 
 
 def _fit_change_ranker(
@@ -315,7 +496,7 @@ def _rank_candidates(
     return ranked_candidates, top1_scores
 
 
-def next_station_change_ml_experiment(
+def next_station_two_stage_ml_experiment(
     sessions: pd.DataFrame,
     stations: pd.DataFrame,
     *,
@@ -323,175 +504,142 @@ def next_station_change_ml_experiment(
     iterations: int = 100,
     candidate_k: int = 10,
     top_k: int = 5,
+    change_threshold: float = 0.5,
 ) -> tuple[pd.DataFrame, dict]:
-    """Обучает change ranker и сравнивает его с transition/persistence на validation.
+    """Объединяет классификатор stay/change и conditional ranker в единый Top-K.
 
-    Кандидаты строятся только из train transition Top-``candidate_k`` с глобальным popularity
-    fallback. В признаки входят предыдущие станции, прошлая частота смен, gap, популярность и
-    частота перехода кандидата, расстояние и направление. Координаты берутся из справочника станций.
-    ``user_id`` определяет историю и cold-start срез, но не подаётся модели.
-
-    Модель обучена только на реальных сменах, однако применяется ко всем validation-контекстам без
-    предварительного решения «будет ли смена». Поэтому report разделяет общие Top-1/Top-5/MRR и
-    условные метрики реальных смен. Это различие необходимо для понимания причины отклонения модели.
-
-    Args:
-        sessions: Train/validation-сессии; test не участвует в эксперименте.
-        stations: Координаты для географических признаков кандидатов.
-        seed: Random seed CatBoost.
-        iterations: Число деревьев классификатора.
-        candidate_k: Число кандидатов до ранжирования, по умолчанию 10.
-        top_k: Число возвращаемых позиций, по умолчанию 5.
-
-    Returns:
-        Пару ``(predictions, report)``. Predictions дополнительно содержит baseline-кандидатов,
-        cold-флаги и диагностику Top-1 CatBoost. Report включает общие, real-change и cold/warm
-        метрики. Значения ``-1`` в матрице означают нехватку кандидатов.
-
-    Raises:
-        ValueError: Если ``top_k`` вне ``1..candidate_k`` или в train нет реальных смен.
+    Gate обучается на всех train-переходах и использует только контекстные признаки. Conditional
+    ranker по-прежнему обучается на реальных сменах. При stay текущая станция стоит первой, при
+    change в оцениваемый Top-K входят только отличные от неё кандидаты. Порог фиксирован заранее;
+    validation и November не используются для его подбора.
     """
     if not 1 <= top_k <= candidate_k:
         raise ValueError("top_k must be between 1 and candidate_k")
-    scoped = sessions.loc[
-        sessions["split"].isin(["train", "validation"]),
-        ["session_id", "user_id", "station_id", "split", "start_time", "end_time"],
-    ].copy()
-    targets = _next_station_targets(scoped)
-    train_targets = targets.loc[targets["split"] == "train"]
-    transitions = (
-        train_targets.groupby(["current_station_id", "next_station_id"], observed=True)
-        .size()
-        .rename("transition_count")
-        .reset_index()
+    if not 0 <= change_threshold <= 1:
+        raise ValueError("change_threshold must be between 0 and 1")
+    data = _prepare_experiment(sessions, stations, candidate_k)
+    ranker = _fit_change_ranker(
+        data.targets,
+        data.candidate_map,
+        data.global_candidates,
+        data.candidate_k,
+        data.statistics,
+        seed,
+        iterations,
     )
-    candidate_map, global_candidates = build_candidate_map(transitions, candidate_k)
-    station_count = max(
-        int(targets["current_station_id"].max()),
-        int(targets["next_station_id"].max()),
-        int(stations["station_id"].max()),
-    ) + 1
-    statistics = _make_candidate_statistics(transitions, stations, station_count)
-    model = _fit_change_ranker(
-        targets, candidate_map, global_candidates, candidate_k, statistics, seed, iterations
-    )
+    gate = _fit_change_gate(data.targets, seed, iterations)
 
-    evaluation = targets.loc[targets["split"] == "validation"].copy()
-    ml_matrix, ml_top1_scores = _rank_candidates(
+    evaluation = data.targets.loc[data.targets["split"] == "validation"].copy()
+    ranked_candidates, _ = _rank_candidates(
         evaluation,
-        candidate_map,
-        global_candidates,
-        candidate_k,
-        top_k,
-        statistics,
-        model,
+        data.candidate_map,
+        data.global_candidates,
+        data.candidate_k,
+        data.candidate_k,
+        data.statistics,
+        ranker,
     )
-    baseline_predictions, baseline_report = next_station_baseline(scoped, top_k=top_k)
-    baseline_predictions = baseline_predictions.loc[
-        baseline_predictions["split"] == "validation"
-    ].rename(
-        columns={
-            f"predicted_station_{rank}": f"transition_station_{rank}"
-            for rank in range(1, top_k + 1)
-        }
-    )
-    predictions = evaluation.merge(
-        baseline_predictions.drop(columns=["split", "next_station_id"]),
-        on="session_id",
-        how="inner",
-        validate="one_to_one",
-        sort=False,
-    )
-    train_sessions = scoped.loc[
-        (scoped["split"] == "train")
-        & scoped["station_id"].notna()
-        & scoped["user_id"].notna()
-    ]
-    predictions["is_cold_user"] = ~predictions["user_id"].isin(
-        train_sessions["user_id"].unique()
-    )
-    predictions["is_cold_station"] = ~predictions["current_station_id"].isin(
-        train_sessions["station_id"].unique()
-    )
-    transition_matrix = predictions.loc[
-        :, [f"transition_station_{rank}" for rank in range(1, top_k + 1)]
-    ].to_numpy(dtype="int32")
-    baseline_global_candidates = baseline_report["global_candidates"]
-    persistence_map = {
-        int(station_id): [int(station_id)]
-        + [value for value in baseline_global_candidates if value != int(station_id)]
-        for station_id in predictions["current_station_id"].unique()
-    }
-    persistence_matrix = prediction_matrix(
-        predictions["current_station_id"].to_numpy(dtype="int32"),
-        persistence_map,
-        baseline_global_candidates,
-        top_k,
-    )
+    current = evaluation["current_station_id"].to_numpy(dtype="int32")
+    valid_alternative = (ranked_candidates >= 0) & (ranked_candidates != current[:, None])
+    alternative_order = np.argsort(~valid_alternative, axis=1, kind="stable")
+    all_alternatives = np.take_along_axis(ranked_candidates, alternative_order, axis=1).copy()
+    sorted_valid = np.take_along_axis(valid_alternative, alternative_order, axis=1)
+    all_alternatives[~sorted_valid] = -1
+    alternatives = all_alternatives[:, :top_k].copy()
+    stay_matrix = np.concatenate(
+        [current[:, None], alternatives[:, : top_k - 1]], axis=1
+    ).astype("int32")
+    change_probability = _change_probabilities(gate, evaluation)
+    predicted_change = change_probability >= change_threshold
+    two_stage_matrix = np.where(
+        predicted_change[:, None], alternatives, stay_matrix
+    ).astype("int32")
+
+    predictions, baseline_matrices = _baseline_comparison(data, evaluation, top_k)
+    predictions["change_probability"] = change_probability
+    predictions["predicted_change"] = predicted_change
+    ranker_matrix = ranked_candidates[:, :top_k]
     for rank in range(top_k):
-        predictions[f"catboost_station_{rank + 1}"] = ml_matrix[:, rank]
-    predictions["catboost_top_1_score"] = ml_top1_scores
-    top1_features = _add_candidate_features(
-        predictions.loc[:, ["current_station_id"]].assign(
-            candidate_station_id=ml_matrix[:, 0]
-        ),
-        statistics,
-    )
-    predictions["catboost_top_1_train_popularity"] = top1_features[
-        "candidate_train_popularity"
-    ].to_numpy()
-    predictions["catboost_top_1_transition_count"] = top1_features[
-        "current_candidate_transition_count"
-    ].to_numpy()
-    predictions["catboost_top_1_distance_km"] = top1_features[
-        "candidate_distance_km"
-    ].to_numpy()
-    predictions["catboost_top_1_direction_degrees"] = top1_features[
-        "candidate_direction_degrees"
-    ].to_numpy()
+        predictions[f"catboost_station_{rank + 1}"] = ranker_matrix[:, rank]
+        predictions[f"two_stage_station_{rank + 1}"] = two_stage_matrix[:, rank]
     predictions = predictions.sort_values("session_id", kind="stable").reset_index(drop=True)
 
     target = predictions["next_station_id"].to_numpy(dtype="int32")
+    actual_change = predictions["is_real_change"].to_numpy(dtype=bool)
     matrices = {
-        "station_transition": transition_matrix,
-        "persistence": persistence_matrix,
-        "catboost_change_ranker": ml_matrix,
+        **baseline_matrices,
+        "catboost_change_ranker": ranker_matrix,
+        "catboost_two_stage": two_stage_matrix,
     }
-    metrics = _ranking_report(target, matrices)
-    change_mask = predictions["is_real_change"].to_numpy()
-    change_metrics = _ranking_report(
-        target[change_mask], {name: matrix[change_mask] for name, matrix in matrices.items()}
-    )
-    cold_masks = {
-        "cold_users": predictions["is_cold_user"].to_numpy(),
-        "warm_users": ~predictions["is_cold_user"].to_numpy(),
-        "cold_stations": predictions["is_cold_station"].to_numpy(),
-        "warm_stations": ~predictions["is_cold_station"].to_numpy(),
-    }
-    cold_metrics = {
-        group: _ranking_report(
-            target[mask], {name: matrix[mask] for name, matrix in matrices.items()}
+    false_change = predicted_change & ~actual_change
+    false_stay = ~predicted_change & actual_change
+    threshold_diagnostics = []
+    for threshold in np.linspace(0.0, 1.0, 11):
+        threshold_change = change_probability >= threshold
+        threshold_matrix = np.where(
+            threshold_change[:, None], alternatives, stay_matrix
+        ).astype("int32")
+        threshold_diagnostics.append(
+            {
+                "threshold": float(threshold),
+                "predicted_change_rate": float(threshold_change.mean()),
+                "overall": ranking_metrics(target, threshold_matrix),
+                "real_changes": (
+                    ranking_metrics(target[actual_change], threshold_matrix[actual_change])
+                    if actual_change.any()
+                    else None
+                ),
+            }
         )
-        for group, mask in cold_masks.items()
+    candidate_hit = all_alternatives == target[:, None]
+    candidate_coverage = {
+        "overall": (
+            float((candidate_hit.any(axis=1) | (target == current)).mean())
+            if len(target)
+            else None
+        ),
+        "real_changes": (
+            float(candidate_hit[actual_change].any(axis=1).mean())
+            if actual_change.any()
+            else None
+        ),
     }
     report = {
-        "method": "binary CatBoost candidate ranker trained only on real station changes",
-        "target": "next station for real station changes only",
+        "method": "fixed-threshold stay/change gate with conditional candidate ranker",
+        "target": "next station for all transitions",
         "seed": seed,
         "iterations": iterations,
         "depth": 6,
         "learning_rate": 0.05,
-        "loss_function": "Logloss",
         "candidate_k": candidate_k,
         "top_k": top_k,
-        "global_candidates": global_candidates,
-        "train_change_contexts": int(
-            ((targets["split"] == "train") & targets["is_real_change"]).sum()
-        ),
-        "feature_names": NEXT_STATION_FEATURES.copy(),
-        "categorical_features": CATEGORICAL_FEATURES.copy(),
-        "metrics": {"validation": metrics},
-        "metrics_by_target": {"real_changes": change_metrics},
-        "metrics_by_cold_start": cold_metrics,
+        "global_candidates": data.global_candidates,
+        "train_rows": int(len(data.train_targets)),
+        "train_transition_contexts": int(len(data.train_targets)),
+        "train_change_contexts": int(data.train_targets["is_real_change"].sum()),
+        "gate_feature_names": CONTEXT_FEATURES.copy(),
+        "ranker_feature_names": NEXT_STATION_FEATURES.copy(),
+        "gate": {
+            "threshold": float(change_threshold),
+            "predicted_change_rate": float(predicted_change.mean()) if len(target) else None,
+            "actual_change_rate": float(actual_change.mean()) if len(target) else None,
+            "accuracy": float((predicted_change == actual_change).mean()) if len(target) else None,
+            "roc_auc": (
+                float(roc_auc_score(actual_change, change_probability))
+                if len(np.unique(actual_change)) == 2
+                else None
+            ),
+            "pr_auc": (
+                float(average_precision_score(actual_change, change_probability))
+                if actual_change.any()
+                else None
+            ),
+            "false_change": int(false_change.sum()),
+            "false_stay": int(false_stay.sum()),
+        },
+        "candidate_coverage": candidate_coverage,
+        "threshold_diagnostics": threshold_diagnostics,
+        "november_test_used": False,
     }
+    report.update(_metric_sections(predictions, matrices))
     return predictions, report

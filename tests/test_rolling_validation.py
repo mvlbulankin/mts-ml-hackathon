@@ -79,6 +79,7 @@ def test_rolling_windows_use_fixed_boundaries_and_identical_model_rows() -> None
         assert load["rows"].eq(expected_load_validation_rows[window]).all()
         assert load["train_rows"].eq(expected_load_train_rows[window]).all()
         assert load[["mae", "rmse", "wape"]].notna().all().all()
+    assert report["next_station"]["november_test_used"] is False
 
 
 def test_decisions_use_mean_two_of_three_and_critical_slices() -> None:
