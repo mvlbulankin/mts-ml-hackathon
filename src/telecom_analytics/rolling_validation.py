@@ -41,7 +41,7 @@ def _window_sessions(sessions: pd.DataFrame, window: dict) -> pd.DataFrame:
     """Ограничивает сессии окном и заново назначает train/validation по его датам.
 
     Исходный split не сохраняется: всё до ``validation_start`` становится train, а оцениваемый
-    месяц — validation. November остаётся вне всех окон. Более ранняя история доступна past-only
+    месяц - validation. November остаётся вне всех окон. Более ранняя история доступна past-only
     признакам.
     """
     train_start = pd.Timestamp(window["train_start"])
@@ -244,7 +244,7 @@ def rolling_origin_validation(
         iterations: Фиксированное число деревьев CatBoost.
 
     Returns:
-        Пару ``(metrics, report)``. Metrics — длинная таблица ``task/window/slice/method`` с числом
+        Пару ``(metrics, report)``. Metrics - длинная таблица ``task/window/slice/method`` с числом
         строк и MAE/RMSE/WAPE. Report содержит средние значения, дельты ``catboost - baseline``,
         решения по окнам и критичным срезам и выбранный метод. Next-station ranker не проходит сюда
         после неудачной October validation; November остаётся нетронутым.
