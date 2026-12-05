@@ -1,3 +1,11 @@
+"""Экспериментальный ранкер кандидатов для реальной смены станции.
+
+Вместо multiclass на все станции формируется небольшой train-набор кандидатов, а CatBoostClassifier
+оценивает пары «контекст пользователя → кандидатская станция». Обучение идёт только на реальных
+сменах, но оценка намеренно проводится на всех validation-переходах: отдельного классификатора
+вероятности смены нет. Этот эксперимент не вошёл в финальный состав моделей согласно ADR-0004.
+"""
+
 from __future__ import annotations
 
 import numpy as np
@@ -52,6 +60,12 @@ EVALUATION_BATCH_ROWS = 25_000
 
 
 def _next_station_targets(sessions: pd.DataFrame) -> pd.DataFrame:
+    """Создаёт контексты и таргет следующей станции без перехода между split.
+
+    Предыдущие станции, число прошлых смен и gap вычисляются по истории до текущей сессии. Следующая
+    станция сдвигается вверх внутри пользователя и сохраняется только при совпадении текущего и
+    следующего split. ``is_real_change`` отличает смену станции от повторной сессии на той же.
+    """
     columns = ["session_id", "user_id", "station_id", "split", "start_time", "end_time"]
     ordered = sessions.loc[
         sessions["split"].isin(["train", "validation"])
@@ -237,6 +251,12 @@ def _fit_change_ranker(
     seed: int,
     iterations: int,
 ) -> CatBoostClassifier:
+    """Обучает бинарный Logloss-скорер на кандидатских парах реальных train-смен.
+
+    Правильный кандидат получает метку 1, остальные — 0. Если фактическая следующая станция не вошла
+    в кандидатский список, все пары контекста отрицательны: модель не может исправить ошибку
+    кандидатского покрытия. Статистики популярности и переходов уже построены только на train.
+    """
     changes = targets.loc[(targets["split"] == "train") & targets["is_real_change"]]
     if changes.empty:
         raise ValueError("Next-station ML experiment requires real changes in train data")
@@ -272,6 +292,11 @@ def _rank_candidates(
     statistics: dict[str, np.ndarray],
     model: CatBoostClassifier,
 ) -> tuple[np.ndarray, np.ndarray]:
+    """Сортирует кандидатов по predict_proba и возвращает Top-K вместе с Top-1 score.
+
+    Оценка разбивается на batches, чтобы не материализовать сразу все контекст-кандидатные пары.
+    При равенстве вероятностей используется меньший ``station_id``; пустые позиции остаются ``-1``.
+    """
     ranked_candidates = np.full((len(contexts), top_k), -1, dtype="int32")
     top1_scores = np.full(len(contexts), -np.inf, dtype="float64")
     for start in range(0, len(contexts), EVALUATION_BATCH_ROWS):
@@ -299,7 +324,33 @@ def next_station_change_ml_experiment(
     candidate_k: int = 10,
     top_k: int = 5,
 ) -> tuple[pd.DataFrame, dict]:
-    """Ранжирует train-кандидатов бинарным скорером, обученным на реальных сменах."""
+    """Обучает change ranker и сравнивает его с transition/persistence на validation.
+
+    Кандидаты строятся только из train transition Top-``candidate_k`` с глобальным popularity
+    fallback. В признаки входят предыдущие станции, прошлая частота смен, gap, популярность и
+    частота перехода кандидата, расстояние и направление. Координаты берутся из справочника станций.
+    ``user_id`` определяет историю и cold-start срез, но не подаётся модели.
+
+    Модель обучена только на реальных сменах, однако применяется ко всем validation-контекстам без
+    предварительного решения «будет ли смена». Поэтому report разделяет общие Top-1/Top-5/MRR и
+    условные метрики реальных смен. Это различие необходимо для понимания причины отклонения модели.
+
+    Args:
+        sessions: Train/validation-сессии; test не участвует в эксперименте.
+        stations: Координаты для географических признаков кандидатов.
+        seed: Random seed CatBoost.
+        iterations: Число деревьев классификатора.
+        candidate_k: Число кандидатов до ранжирования, по умолчанию 10.
+        top_k: Число возвращаемых позиций, по умолчанию 5.
+
+    Returns:
+        Пару ``(predictions, report)``. Predictions дополнительно содержит baseline-кандидатов,
+        cold-флаги и диагностику Top-1 CatBoost. Report включает общие, real-change и cold/warm
+        метрики. Значения ``-1`` в матрице означают нехватку кандидатов.
+
+    Raises:
+        ValueError: Если ``top_k`` вне ``1..candidate_k`` или в train нет реальных смен.
+    """
     if not 1 <= top_k <= candidate_k:
         raise ValueError("top_k must be between 1 and candidate_k")
     scoped = sessions.loc[

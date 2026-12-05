@@ -1,3 +1,10 @@
+"""Проверка временной устойчивости пользовательских кластеров KMeans.
+
+Модель независимо обучается на августе, сентябре и октябре. Совпадение индивидуальных разбиений
+оценивается Adjusted Rand Index на общих пользователях, а произвольные номера меток сопоставляются
+через сходство профилей. November в эту диагностику не входит.
+"""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -61,6 +68,12 @@ def _profile_metrics(
     right_clustered: pd.DataFrame,
     right_profiles: pd.DataFrame,
 ) -> dict:
+    """Сопоставляет кластеры двух месяцев по расстоянию между профилями.
+
+    StandardScaler обучается на объединённых месячных пользователях после log-преобразования
+    исходных признаков. Евклидовы расстояния между средними профилями передаются венгерскому
+    алгоритму, который находит взаимно однозначное соответствие без доверия к номерам меток.
+    """
     combined_users = pd.concat([left_clustered, right_clustered], ignore_index=True)
     scaler = StandardScaler().fit(model_matrix(combined_users))
     combined_profiles = pd.concat([left_profiles, right_profiles], ignore_index=True)
@@ -109,7 +122,25 @@ def _profile_metrics(
 def cluster_temporal_stability(
     sessions: pd.DataFrame, *, seed: int = 42
 ) -> tuple[pd.DataFrame, dict]:
-    """Повторяет KMeans на соседних месяцах и сравнивает разбиения общих пользователей."""
+    """Оценивает воспроизводимость KMeans на August, September и October.
+
+    Для каждого месяца независимо вызывается :func:`user_clustering`; его строки получают split
+    train, а k заново выбирается по silhouette. ARI рассчитывается только на пользователях,
+    встреченных в обеих соседних месячных выборках. Дополнительно сохраняются числа пользователей,
+    отсутствующих в каждом из месяцев (``left_only_users/right_only_users``), а не их
+    идентификаторы. Это позволяет учитывать изменение состава месячной выборки.
+
+    Args:
+        sessions: Сессии, покрывающие август–октябрь. Фактические split исходных строк заменяются
+            внутри месячной диагностики, но November не используется.
+        seed: Единый random seed для независимых KMeans.
+
+    Returns:
+        Пару ``(assignments, report)``. Assignments содержит месяц, пользователя, кластер и его
+        исходные признаки. Report включает выбранные k/silhouette, ARI, размеры общих популяций,
+        сопоставление профилей и расстояния. Устойчивый профиль не гарантирует постоянное членство
+        каждого пользователя; ARI измеряет именно совпадение разбиений.
+    """
     monthly = {}
     assignment_parts = []
     for month in MONTH_WINDOWS:

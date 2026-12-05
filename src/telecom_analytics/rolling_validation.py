@@ -1,3 +1,10 @@
+"""Rolling-origin проверка и выбор между CatBoost и простыми бейзлайнами.
+
+Три окна оценивают август, сентябрь и октябрь с расширяющимся train. Конфигурация моделей
+фиксирована; November не используется. Модуль сравнивает не только средние метрики, но и число
+улучшенных окон и критичные срезы, чтобы не принять случайный или локальный прирост.
+"""
+
 from __future__ import annotations
 
 import gc
@@ -31,6 +38,12 @@ ROLLING_WINDOWS = [
 
 
 def _window_sessions(sessions: pd.DataFrame, window: dict) -> pd.DataFrame:
+    """Ограничивает сессии окном и заново назначает train/validation по его датам.
+
+    Исходный split не сохраняется: всё до ``validation_start`` становится train, а оцениваемый
+    месяц — validation. November остаётся вне всех окон. Более ранняя история доступна past-only
+    признакам.
+    """
     train_start = pd.Timestamp(window["train_start"])
     validation_start = pd.Timestamp(window["validation_start"])
     validation_end = pd.Timestamp(window["validation_end"])
@@ -209,7 +222,33 @@ def rolling_origin_validation(
     seed: int = 42,
     iterations: int = 100,
 ) -> tuple[pd.DataFrame, dict]:
-    """Сравнивает зафиксированных ML-кандидатов с бейзлайнами на трёх rolling-окнах."""
+    """Выбирает модели длительности и прокси нагрузки по трёх rolling-окнам.
+
+    Для каждого окна заново обучаются CatBoost и пересчитываются бейзлайны с одинаковыми seed,
+    iterations и строками оценки. Решение принимается независимо для двух задач.
+
+    CatBoost должен:
+
+    - строго улучшить все основные метрики относительно каждого бейзлайна в среднем;
+    - сделать это минимум в двух из трёх отдельных окон;
+    - не деградировать критичные срезы ни в одном окне.
+
+    Для длительности критичны RMSE по группам активности пользователей. Для нагрузки активные часы
+    сравниваются по MAE/RMSE/WAPE со всеми тремя бейзлайнами. Пустая cold-группа не создаёт
+    фиктивную деградацию. При отказе выбираются hierarchical медиана или нулевой прогноз нагрузки.
+
+    Args:
+        sessions: Сессии как минимум за июнь–октябрь.
+        stations: Полный справочник для сетки нагрузки.
+        seed: Общий seed всех окон.
+        iterations: Фиксированное число деревьев CatBoost.
+
+    Returns:
+        Пару ``(metrics, report)``. Metrics — длинная таблица ``task/window/slice/method`` с числом
+        строк и MAE/RMSE/WAPE. Report содержит средние значения, дельты ``catboost - baseline``,
+        решения по окнам и критичным срезам и выбранный метод. Next-station ranker не проходит сюда
+        после неудачной October validation; November остаётся нетронутым.
+    """
     metric_rows = []
     for window in ROLLING_WINDOWS:
         window_sessions = _window_sessions(sessions, window)

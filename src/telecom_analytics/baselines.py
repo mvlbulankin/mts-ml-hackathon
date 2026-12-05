@@ -1,3 +1,11 @@
+"""Прозрачные бейзлайны и непараметрические правила для задач хакатона.
+
+Функции заново вычисляют статистики по переданному DataFrame: скрытого обученного состояния между
+вызовами нет. Бейзлайны служат одновременно эталоном для ML и самостоятельным решением, если модель
+не даёт устойчивого прироста. Здесь также находятся KMeans пользователей и общие географические
+вычисления для следующей станции и перемещений.
+"""
+
 from __future__ import annotations
 
 import numpy as np
@@ -21,7 +29,23 @@ def predict_duration_from_medians(
     hour_medians: pd.DataFrame,
     global_median: float,
 ) -> pd.DataFrame:
-    """Выбирает прогноз по иерархии: станция-час → станция → час → глобальная медиана."""
+    """Применяет уже вычисленные медианы к строкам оценки.
+
+    Для каждой строки выбирается первый доступный уровень: ``станция-час → станция → час →
+    глобальная медиана``. Функция не обучает статистики и не фильтрует split: это делает
+    :func:`duration_baseline`.
+
+    Args:
+        evaluation: Строки со столбцами ``station_id`` и ``hour``.
+        station_hour_medians: Медианы с ключами ``station_id/hour``.
+        station_medians: Медианы станций.
+        hour_medians: Медианы часов.
+        global_median: Последний fallback, используемый всегда при отсутствии более точного.
+
+    Returns:
+        Копию строк оценки с ``predicted_duration_seconds`` и ``baseline_level``. Последний столбец
+        показывает, какой уровень иерархии дал прогноз.
+    """
     result = evaluation.merge(
         station_hour_medians,
         on=["station_id", "hour"],
@@ -51,7 +75,20 @@ def predict_duration_from_medians(
 
 
 def duration_baseline(sessions: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
-    """Предсказывает длительность по иерархическим медианам обучающей выборки."""
+    """Обучает медианный бейзлайн длительности и оценивает validation/test.
+
+    В train используются только неотрицательные длительности. Статистики строятся по часу начала,
+    станции и их сочетанию; пользовательская история не используется. Валидация и тест оцениваются
+    на одинаковых строках как для иерархии, так и для глобальной медианы.
+
+    Args:
+        sessions: Сессии со ``session_id/station_id/split/duration_seconds/start_time``.
+
+    Returns:
+        Пару ``(predictions, report)``. ``predictions`` содержит факт, прогноз и использованный
+        fallback; ``report`` включает глобальную медиану, MAE/RMSE по split и частоту fallback.
+        Отрицательные длительности исключаются и из обучения, и из оценки.
+    """
     sessions = sessions.loc[
         :, ["session_id", "station_id", "split", "duration_seconds", "start_time"]
     ].copy()
@@ -135,7 +172,19 @@ def duration_baseline(sessions: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 def build_candidate_map(
     transitions: pd.DataFrame, top_k: int
 ) -> tuple[dict[int, list[int]], list[int]]:
-    """Ранжирует кандидатов по частоте на обучении, дополняя список популярными станциями."""
+    """Строит Top-K кандидатов следующей станции из train-переходов.
+
+    Args:
+        transitions: Строки ``current_station_id/next_station_id/transition_count``, уже посчитанные
+            только на обучающих переходах.
+        top_k: Максимальное число кандидатов на контекст.
+
+    Returns:
+        Пару ``(candidate_map, global_candidates)``. Для текущей станции сначала идут её наиболее
+        частые следующие станции, затем недостающие места заполняются глобально популярными. При
+        равенстве частот выигрывает меньший ``station_id``. Глобальный список также служит fallback
+        для неизвестной текущей станции.
+    """
     global_frame = (
         transitions.groupby("next_station_id", as_index=False)["transition_count"]
         .sum()
@@ -173,6 +222,12 @@ def build_candidate_map(
 def prediction_matrix(
     station_ids: np.ndarray, candidate_map: dict[int, list[int]], default: list[int], top_k: int
 ) -> np.ndarray:
+    """Преобразует списки кандидатов в матрицу ``N x top_k`` типа int32.
+
+    Для неизвестной станции используется ``default``. Короткие списки дополняются значением ``-1``,
+    а длинные обрезаются. Матрица напрямую подаётся в :func:`ranking_metrics`; ``-1`` обозначает
+    отсутствие прогноза, а не реальную станцию.
+    """
     rows = []
     for station_id in station_ids:
         row = candidate_map.get(int(station_id), default)[:top_k]
@@ -183,7 +238,24 @@ def prediction_matrix(
 def next_station_baseline(
     sessions: pd.DataFrame, top_k: int = 5
 ) -> tuple[pd.DataFrame, dict]:
-    """Ранжирует следующие станции по переходам на обучении и сравнивает с простыми правилами."""
+    """Сравнивает transition, popularity и persistence для прогноза следующей станции.
+
+    Сессии сортируются внутри пользователя по ``start_time/session_id``. Следующая станция берётся
+    из следующей валидной сессии того же пользователя, но только внутри того же split; поэтому
+    переход сентябрь → октябрь не становится validation-таргетом. Transition учитывает только
+    текущую станцию, а не уникальную историю пользователя. Persistence ставит текущую станцию
+    первой.
+
+    Args:
+        sessions: Сессии с пользователем, станцией, временем начала и split.
+        top_k: Ширина матрицы прогнозов и знаменатель Top-K.
+
+    Returns:
+        Пару ``(predictions, report)``. В predictions сохраняются только transition-кандидаты;
+        report дополнительно содержит метрики popularity/persistence, долю повторов текущей станции,
+        отдельную оценку реальных смен и покрытие station-specific переходов. Метрики вычисляются
+        независимо для validation и test при их наличии во входе.
+    """
     sessions = sessions.loc[
         :, ["session_id", "user_id", "station_id", "split", "start_time"]
     ]
@@ -297,7 +369,16 @@ def _station_hour_grid(
     validation_start: str | pd.Timestamp | None = None,
     test_start: str | pd.Timestamp | None = None,
 ) -> pd.DataFrame:
-    """Строит полную сетку станция-час с фактическим числом начатых сессий."""
+    """Строит полную сетку станция-час с фактическим числом начатых сессий.
+
+    Каждая станция из справочника сочетается с каждым часом от июня до ``end``; отсутствующие
+    наблюдения получают ``session_count = 0``. Пользовательские сессии без ``station_id`` не входят
+    в агрегацию. Настраиваемые границы validation/test позволяют использовать ту же implementation
+    в rolling-окнах и финальной November-оценке.
+
+    Результат отсортирован по станции и часу и может содержать миллионы строк: это необходимая
+    полная сетка, а не выборка только активных часов.
+    """
     sessions = sessions.loc[sessions["station_id"].notna(), ["station_id", "start_time"]].copy()
     sessions["hour_start"] = sessions["start_time"].dt.floor("h")
     observed = (
@@ -343,7 +424,24 @@ def _station_hour_grid(
 def load_baseline(
     sessions: pd.DataFrame, stations: pd.DataFrame, seasonal_lag_hours: int = 168
 ) -> tuple[pd.DataFrame, dict]:
-    """Сравнивает сезонные прогнозы за день и неделю с нулевым на сетке станция-час."""
+    """Оценивает нулевой, дневной и недельный бейзлайны прокси нагрузки.
+
+    Таргет — число начатых сессий в каждой полной ячейке станция-час. Прогнозы берут фактическое
+    значение 24 и ``seasonal_lag_hours`` назад внутри той же станции. В оценку попадают только
+    validation/test-строки, для которых оба сезонных лага существуют; нулевой прогноз считается на
+    тех же строках.
+
+    Args:
+        sessions: Сессии со ``station_id/start_time`` для агрегации по часам.
+        stations: Справочник всех станций, каждая из которых включается в полную сетку.
+        seasonal_lag_hours: Лаг недельного сезонного прогноза; по умолчанию 168 часов. Дневной лаг
+            фиксирован равным 24 часам.
+
+    Returns:
+        Пару ``(scored, report)``. ``scored`` содержит факт и два сезонных прогноза; нулевой метод
+        присутствует только в метриках. Report включает MAE/RMSE/WAPE, долю нулевых часов и покрытие
+        полной сетки по split. Это число сессий, а не измеренная загруженность оборудования.
+    """
     station_hours = _station_hour_grid(sessions, stations)
     by_station = station_hours.groupby("station_id", sort=False)
     station_hours["predicted_session_count"] = by_station["session_count"].shift(
@@ -411,6 +509,13 @@ LOG_FEATURES = {
 
 
 def model_matrix(features: pd.DataFrame) -> np.ndarray:
+    """Преобразует пользовательские агрегаты в числовую матрицу KMeans.
+
+    Выбираются только ``RAW_FEATURES``. Для признаков из ``LOG_FEATURES`` применяется
+    ``log1p(clip(lower=0))``, чтобы уменьшить влияние длинных правых хвостов. Стандартное
+    масштабирование здесь намеренно не выполняется: оно происходит в ``select_user_clusters`` или
+    при сопоставлении месячных профилей.
+    """
     matrix = features.loc[:, RAW_FEATURES].copy().astype("float64")
     for column in LOG_FEATURES:
         matrix[column] = np.log1p(matrix[column].clip(lower=0))
@@ -425,7 +530,28 @@ def select_user_clusters(
     n_init: int = 10,
     seed: int = 42,
 ) -> tuple[np.ndarray, list[dict], int]:
-    """Выбирает число кластеров KMeans по максимальному силуэту на обучающей выборке."""
+    """Выбирает KMeans с максимальным silhouette на переданных пользовательских признаках.
+
+    Матрица логарифмируется через :func:`model_matrix`, затем масштабируется StandardScaler. Перебор
+    идёт от ``min_clusters`` до ``min(max_clusters, len(features) - 1)``; seed и ``n_init``
+    фиксируют воспроизводимость. Функция не фильтрует train: временной контекст задаёт вызывающий
+    код.
+
+    Args:
+        features: По одной строке на пользователя со всеми признаками из ``RAW_FEATURES``.
+        min_clusters: Минимальное перебираемое число кластеров, по умолчанию 2.
+        max_clusters: Желаемый максимум k; фактический верх ограничен ``len(features) - 1``.
+        n_init: Число независимых инициализаций KMeans для каждого k.
+        seed: Значение ``random_state`` KMeans.
+
+    Returns:
+        Тройку ``(best_labels, evaluations, best_k)``. Для каждого k в
+        evaluations сохраняются silhouette и inertia. Silhouette измеряет геометрическое разделение,
+        но не временную устойчивость пользователей.
+
+    Raises:
+        ValueError: Если пользователей недостаточно для запрошенного диапазона k.
+    """
     matrix = model_matrix(features)
     scaled = StandardScaler().fit_transform(matrix)
     upper = min(max_clusters, len(features) - 1)
@@ -456,7 +582,23 @@ def select_user_clusters(
 def user_clustering(
     sessions: pd.DataFrame, seed: int = 42
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
-    """Строит профили на обучающей выборке, логарифмирует, масштабирует и кластеризует."""
+    """Агрегирует сессии в пользовательские признаки и выполняет KMeans.
+
+    Используются строки ``split == train`` и непустой ``user_id``. Временной диапазон определяется
+    входом: основной эксперимент передаёт June–September, а проверка устойчивости помечает train
+    отдельные месяцы. Отрицательные длительности не участвуют в длительностных агрегатах, но сама
+    сессия остаётся в счётчиках активности.
+
+    Returns:
+        Тройку ``(clustered, profiles, report)``:
+
+        - ``clustered`` — пользователь, исходные десять признаков и номер кластера;
+        - ``profiles`` — средние исходных, ещё не логарифмированных признаков и размер кластера;
+        - ``report`` — выбранные k/silhouette и диагностика всех рассмотренных k.
+
+        Номера кластеров произвольны и не должны сравниваться между запусками без сопоставления
+        профилей.
+    """
     sessions = sessions.loc[
         (sessions["split"] == "train") & sessions["user_id"].notna(),
         ["user_id", "start_time", "station_id", "duration_seconds"],
@@ -520,7 +662,12 @@ def haversine_km(
     latitude: np.ndarray | pd.Series,
     longitude: np.ndarray | pd.Series,
 ) -> np.ndarray:
-    """Вычисляет расстояние в километрах между парами координат."""
+    """Вычисляет Haversine-расстояние в километрах для векторов координат.
+
+    Ожидаются широта и долгота в градусах. Используется средний радиус Земли 6371.0088 км; входные
+    массивы обрабатываются поэлементно. Функция не проверяет географическую достоверность координат,
+    а NaN сохраняются в результате.
+    """
     previous_latitude = np.asarray(previous_latitude, dtype="float64")
     previous_longitude = np.asarray(previous_longitude, dtype="float64")
     latitude = np.asarray(latitude, dtype="float64")
@@ -539,7 +686,19 @@ def haversine_km(
 def movement_baseline(
     sessions: pd.DataFrame, max_speed_kmh: float = 1000.0, min_distance_km: float = 1.0
 ) -> tuple[pd.DataFrame, dict]:
-    """Помечает физически неправдоподобные переходы как кандидатов, а не подтверждённые отказы."""
+    """Находит кандидатов на аномалию перемещения по объяснимому физическому правилу.
+
+    Для соседних валидных сессий пользователя расстояние делится на время от конца предыдущей сессии
+    до начала текущей. Кандидат должен одновременно иметь положительный gap, расстояние больше
+    ``min_distance_km`` и скорость больше ``max_speed_kmh``. Неположительные gap не получают
+    скорость и исключаются из знаменателя anomaly rate.
+
+    Returns:
+        Пару ``(anomalies, report)``. Первый DataFrame содержит **только сигналы**, отсортированные
+        по убыванию скорости, для всех in-scope split. Report содержит сводку по split и примеры
+        validation/test. Без разметки это не подтверждённые ошибки координат или отказы; alert rate
+        нельзя интерпретировать как precision или recall.
+    """
     columns = [
         "session_id",
         "user_id",
@@ -651,7 +810,24 @@ def inactivity_baseline(
     min_alert_gap_seconds: int = 3600,
     return_all_intervals: bool = False,
 ) -> tuple[pd.DataFrame, dict]:
-    """Оценивает необычно длинные наблюдаемые интервалы по статистикам обучающей выборки."""
+    """Прогнозирует завершённые межсессионные интервалы и отмечает длинные наблюдаемые gap.
+
+    Для каждой станции интервал считается между последовательными ``start_time``. На положительных
+    train-gap вычисляются медиана прогноза и квантиль порога; порог ограничен снизу
+    ``min_alert_gap_seconds``. Станции без train-статистики получают глобальные fallback. Validation
+    и test оцениваются только на положительных завершённых gap.
+
+    Args:
+        sessions: Сессии со станцией, началом и split.
+        quantile: Квантиль train-gap для порога, по умолчанию p99.
+        min_alert_gap_seconds: Минимальный порог сигнала.
+        return_all_intervals: Если True, вернуть все оценённые интервалы и добавить статистики
+            станций в report. Если False, вернуть только строки-сигналы.
+
+    Returns:
+        Пару ``(intervals_or_alerts, report)`` с MAE/RMSE, long-gap rate и примерами. Речь идёт о
+        завершённой наблюдаемой неактивности, а не о подтверждённом простое оборудования.
+    """
     sessions = sessions.loc[
         sessions["station_id"].notna(), ["session_id", "station_id", "start_time", "split"]
     ].copy()

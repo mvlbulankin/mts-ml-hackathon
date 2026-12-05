@@ -1,3 +1,10 @@
+"""Однократная November-оценка заранее зафиксированного состава решений.
+
+CatBoost выбран для длительности и прокси нагрузки, transition/persistence — для следующей станции.
+Модуль также оценивает контракты неактивности и физическое правило перемещений. Он не выбирает новые
+признаки или пороги по November и не сохраняет обученные модели.
+"""
+
 from __future__ import annotations
 
 import gc
@@ -20,6 +27,13 @@ FINAL_WINDOW = {
 
 
 def _final_sessions(sessions: pd.DataFrame) -> pd.DataFrame:
+    """Формирует June–October train и November evaluation для финального прогона.
+
+    November технически получает метку ``validation``, потому что предметные эксперименты
+    переиспользуют свой validation-интерфейс. В report этот период остаётся финальным November test;
+    исходный split
+    вне возвращаемой копии не изменяется.
+    """
     train_start = pd.Timestamp(FINAL_WINDOW["train_start"])
     validation_start = pd.Timestamp(FINAL_WINDOW["validation_start"])
     validation_end = pd.Timestamp(FINAL_WINDOW["validation_end"])
@@ -37,7 +51,28 @@ def final_november_evaluation(
     seed: int = 42,
     iterations: int = 100,
 ) -> tuple[pd.DataFrame, dict]:
-    """Выполняет одну финальную оценку зафиксированных решений на November."""
+    """Выполняет финальную November-оценку после завершения модельного выбора.
+
+    Длительность и нагрузка обучаются на June–October с прежними признаками и конфигурацией. Их
+    бейзлайны переобучаются и сравниваются на тех же November-строках. Для следующей станции
+    вызывается только бейзлайн: отклонённый change ranker повторно на test не оценивается. Для
+    неактивности и перемещений вычисляются заранее выбранные контракты; кластеризация не имеет
+    отдельной финальной predictive-метрики.
+
+    Args:
+        sessions: Сессии за июнь–ноябрь.
+        stations: Полный справочник станций.
+        seed: Зафиксированный seed выбранных моделей.
+        iterations: Зафиксированное число деревьев.
+
+    Returns:
+        Пару ``(metrics, report)``. Metrics имеет тот же длинный формат, что и rolling-validation.
+        Report собирает November-метрики задач, срезы, выбранные решения и ограничения.
+
+    Важно: функция не ведёт глобальный счётчик запусков и не проверяет rolling report. Однократность
+    и предварительная фиксация решений — контракт сценария ``solution.ipynb``; соответствующий
+    notebook test проверяет единственный вызов именно в нём.
+    """
     final_sessions = _final_sessions(sessions)
     metric_rows = []
 

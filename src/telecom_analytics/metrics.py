@@ -1,3 +1,10 @@
+"""Общие метрики регрессии и ранжирования.
+
+Функции не управляют временным split и не выбирают строки для сравнения моделей: это ответственность
+вызывающего эксперимента. Одинаковые входные строки обязательны для корректного сравнения бейзлайна
+и ML-модели.
+"""
+
 from __future__ import annotations
 
 import numpy as np
@@ -10,7 +17,22 @@ def regression_metrics(
     *,
     include_wape: bool = False,
 ) -> dict[str, float | int | None]:
-    """Вычисляет MAE и RMSE по строкам, в которых оба значения конечны."""
+    """Вычисляет MAE, RMSE и при необходимости WAPE.
+
+    Args:
+        actual: Фактические числовые значения.
+        predicted: Прогнозы в той же единице измерения и на тех же позициях.
+        include_wape: Добавить ``sum(abs(predicted - actual)) / sum(abs(actual))``.
+
+    Returns:
+        Словарь с числом оставшихся строк и метриками. Меньшие MAE/RMSE/WAPE означают лучший
+        прогноз. Если после фильтрации не остаётся строк, возвращаются только ``rows=0``,
+        ``mae=None`` и ``rmse=None``. Для непустого входа WAPE равен ``None`` при нулевом
+        знаменателе.
+
+    Перед расчётом отбрасываются позиции, где хотя бы одно значение не является конечным числом.
+    Прогнозы здесь не ограничиваются нулём и не преобразуются иначе.
+    """
     actual_array = np.asarray(actual, dtype="float64")
     predicted_array = np.asarray(predicted, dtype="float64")
     valid = np.isfinite(actual_array) & np.isfinite(predicted_array)
@@ -32,7 +54,21 @@ def regression_metrics(
 
 
 def ranking_metrics(target: np.ndarray, predictions: np.ndarray) -> dict[str, float | int]:
-    """Вычисляет точность в топ-1 и топ-K, а также средний обратный ранг для матрицы прогнозов."""
+    """Вычисляет Top-1, Top-K и MRR для матрицы ранжированных идентификаторов.
+
+    Args:
+        target: Вектор правильных идентификаторов длины ``N``.
+        predictions: Матрица формы ``N x K``; столбец 0 содержит первый прогноз. Значение ``-1``
+            зарезервировано для отсутствующего кандидата.
+
+    Returns:
+        Словарь с ``rows``, ``top_1_accuracy``, ``top_{K}_accuracy`` и ``mrr``. Для MRR
+        используется только первое совпадение: его вклад равен ``1 / rank``. В отличие от
+        регрессионных метрик, большие значения лучше.
+
+    Raises:
+        ValueError: Если прогноз не двумерный или число строк не совпадает с таргетом.
+    """
     target_array = np.asarray(target)
     prediction_matrix = np.asarray(predictions)
     if prediction_matrix.ndim != 2:

@@ -1,3 +1,11 @@
+"""Раздельные контракты завершённой и текущей наблюдаемой неактивности станций.
+
+Завершённый интервал уже закрыт следующей сессией и имеет известную длительность. Текущий интервал
+на почасовой сетке ещё не завершён и даёт сигнал при превышении train-порога. Один текущий интервал
+может порождать много hourly-строк, поэтому его alert rate нельзя напрямую сравнивать с долей
+завершённых gap.
+"""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -15,6 +23,15 @@ def _current_inactivity_intervals(
     validation_start: str | pd.Timestamp | None = None,
     validation_end: str | pd.Timestamp | None = None,
 ) -> pd.DataFrame:
+    """Вычисляет длительность текущей неактивности для каждого подходящего station-hour.
+
+    ``merge_asof`` находит последнюю сессию строго до текущего часа. Затем остаются только часы без
+    новых сессий и с непустой прошлой историей. Пороги заранее получены из train; неизвестной
+    станции назначается глобальный fallback.
+
+    Знаменатель текущего alert rate — только эти оцениваемые строки, а не вся исходная сетка. Конец
+    набора данных правосторонне обрывает интервал, поэтому сигнал не доказывает простой или отказ.
+    """
     validation_start = pd.Timestamp(
         SPLIT_BOUNDARIES["validation_start"] if validation_start is None else validation_start
     )
@@ -105,7 +122,31 @@ def inactivity_gap_contracts(
     validation_start: str | pd.Timestamp | None = None,
     validation_end: str | pd.Timestamp | None = None,
 ) -> tuple[dict[str, pd.DataFrame], dict]:
-    """Разделяет регрессию завершённых gap и hourly сигнал текущей неактивности."""
+    """Возвращает раздельные результаты для завершённых и текущих интервалов неактивности.
+
+    Сначала :func:`inactivity_baseline` обучает медианы и пороги на train и возвращает все оценённые
+    завершённые validation-gap. Те же station-specific пороги train-квантили ``quantile``
+    (по умолчанию p99) используются для текущего hourly сигнала: будущие validation/test-наблюдения
+    не влияют на статистики.
+
+    Args:
+        sessions: Train/validation-сессии; строки от ``validation_end`` и далее исключаются.
+        stations: Полный справочник станций для почасовой сетки текущих интервалов.
+        quantile: Train-квантиль для порога, по умолчанию p99.
+        min_alert_gap_seconds: Минимально допустимый порог, по умолчанию 3600 секунд.
+        validation_start: Начало оцениваемого окна, по умолчанию 1 октября.
+        validation_end: Не включаемый конец окна, по умолчанию 1 ноября.
+
+    Returns:
+        Пару ``(outputs, report)``. ``outputs["completed_intervals"]`` содержит завершённые gap,
+        их прогноз и длительность; ``outputs["current_intervals"]`` — station-hour, последнюю
+        прошлую сессию, текущую длительность и булев сигнал. Report разделяет MAE/RMSE завершённых
+        интервалов и текущий alert rate. Поле ``november_test_used`` отражает границы переданного
+        окна.
+
+        ML-модель не добавляется. Текущие интервалы незавершены и right-censored на границе данных;
+        оба результата описывают наблюдения, а не подтверждённый простой, деградацию или root cause.
+    """
     validation_start = pd.Timestamp(
         SPLIT_BOUNDARIES["validation_start"] if validation_start is None else validation_start
     )
