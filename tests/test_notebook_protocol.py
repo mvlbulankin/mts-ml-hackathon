@@ -18,6 +18,7 @@ PRE_FINAL_TEST_DISPLAY_CELLS = [
     "a07c0902",
     "a07c0905",
     "a07c0907",
+    "a07c0910",
     "a15a0002",
     "a15a0003",
 ]
