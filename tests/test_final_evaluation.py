@@ -1,7 +1,7 @@
 import pandas as pd
 from test_rolling_validation import make_rolling_sessions, make_rolling_stations
 
-from telecom_analytics.final_evaluation import final_november_evaluation
+from telecom_baseline.final_evaluation import final_november_evaluation
 
 
 def make_final_sessions() -> pd.DataFrame:
@@ -43,8 +43,6 @@ def test_final_evaluation_uses_june_october_train_and_november_rows() -> None:
         assert report["next_station"]["metrics"][method]["rows"] == 2
     assert report["inactivity"]["completed"]["metrics"]["gaps"] == 4
     assert report["inactivity"]["current"]["rows"] > 0
-    assert report["inactivity"]["current"]["episodes"]["count"] >= 0
-    assert report["inactivity"]["current"]["episodes"]["right_censored"] >= 0
     assert report["movement"]["precision_recall_reported"] is False
     assert report["clustering"]["final_test_metric"] is False
 

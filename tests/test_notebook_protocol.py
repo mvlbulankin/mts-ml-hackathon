@@ -4,9 +4,9 @@ from pathlib import Path
 PRE_FINAL_BASELINE_CALLS = {
     "2fdecf11": "duration_baseline(pre_final_sessions)",
     "5a3cdbf2": "next_station_baseline(pre_final_sessions, top_k=5)",
-    "080cb77c": "station_load_ml_experiment(",
+    "080cb77c": "load_baseline(pre_final_sessions, stations)",
     "fc436afd": "movement_baseline(pre_final_sessions)",
-    "77ec0246": "inactivity_gap_contracts(pre_final_sessions, stations)",
+    "77ec0246": "inactivity_baseline(pre_final_sessions)",
 }
 PRE_FINAL_TEST_DISPLAY_CELLS = [
     "2fdecf11",
@@ -15,15 +15,12 @@ PRE_FINAL_TEST_DISPLAY_CELLS = [
     "f440b77a",
     "fc436afd",
     "77ec0246",
-    "a07c0902",
-    "a15a0002",
-    "a15a0003",
 ]
 
 
 def _notebook_code() -> dict[str, str]:
-    path = Path(__file__).parents[1] / "notebooks" / "solution.ipynb"
-    notebook = json.loads(path.read_text())
+    path = Path(__file__).parents[1] / "notebooks" / "baseline.ipynb"
+    notebook = json.loads(path.read_text(encoding="utf-8"))
     return {
         cell["id"]: "".join(cell["source"])
         for cell in notebook["cells"]

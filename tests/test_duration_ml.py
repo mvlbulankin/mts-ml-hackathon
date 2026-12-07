@@ -3,7 +3,7 @@ from statistics import median
 import numpy as np
 import pandas as pd
 
-from telecom_analytics.duration_ml import duration_ml_experiment
+from telecom_baseline.duration_ml import duration_ml_experiment
 
 
 def make_duration_sessions() -> pd.DataFrame:
@@ -50,6 +50,25 @@ def test_first_validation_session_has_empty_user_history() -> None:
     assert np.isnan(first_session["gap_seconds"])
     assert pd.isna(first_session["previous_station_id"])
     assert "user_id" not in report["feature_names"]
+
+
+def test_training_uses_only_durations_known_at_cutoff() -> None:
+    from telecom_baseline.baselines import duration_baseline
+
+    sessions = make_duration_sessions()
+    cutoff = pd.Timestamp("2014-10-01")
+    late = sessions.iloc[[0]].copy()
+    late["session_id"] = 20
+    late["start_time"] = cutoff - pd.Timedelta(seconds=10)
+    late["end_time"] = cutoff + pd.Timedelta(seconds=10)
+    late["duration_seconds"] = 20.0
+    combined = pd.concat([sessions, late], ignore_index=True)
+
+    _, report = duration_ml_experiment(combined, iterations=2, train_end=cutoff)
+    _, baseline = duration_baseline(combined, train_end=cutoff)
+    expected = sessions.loc[sessions["split"] == "train", "duration_seconds"]
+    assert report["train_rows"] == len(expected)
+    assert baseline["global_train_median_seconds"] == expected.median()
 
 
 def test_history_features_are_isolated_between_users() -> None:

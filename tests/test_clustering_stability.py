@@ -1,6 +1,6 @@
 import pandas as pd
 
-from telecom_analytics.clustering_stability import cluster_temporal_stability
+from telecom_baseline.clustering_stability import cluster_temporal_stability
 
 MONTH_ACTIVE_DAYS = {
     8: [1, 4, 5, 6],

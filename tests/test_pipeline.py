@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from telecom_analytics.data import load_sessions, prepare_sessions
+from telecom_baseline.data import load_sessions, prepare_sessions
 
 
 def test_tiny_excel_is_prepared_and_loaded_with_types(tmp_path: Path) -> None:

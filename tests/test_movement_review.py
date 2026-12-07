@@ -1,6 +1,6 @@
 import pandas as pd
 
-from telecom_analytics.movement_review import movement_anomaly_review
+from telecom_baseline.movement_review import movement_anomaly_review
 
 APPROXIMATE_LATITUDE_DEGREE_KM = 1.111949
 

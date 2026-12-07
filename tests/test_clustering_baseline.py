@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from telecom_analytics.baselines import RAW_FEATURES, select_user_clusters
+from telecom_baseline.baselines import RAW_FEATURES, select_user_clusters
 
 
 def test_user_clustering_selects_a_deterministic_partition() -> None:
