@@ -82,6 +82,32 @@ def test_rolling_windows_use_fixed_boundaries_and_identical_model_rows() -> None
     assert report["next_station"]["november_test_used"] is False
 
 
+def test_rolling_windows_use_window_start_as_duration_train_cutoff() -> None:
+    sessions = make_rolling_sessions()
+    unfinished = []
+    for index, cutoff in enumerate(
+        pd.to_datetime(["2014-08-01", "2014-09-01", "2014-10-01"])
+    ):
+        row = sessions.iloc[[0]].copy()
+        row["session_id"] = 100 + index
+        row["start_time"] = cutoff - pd.Timedelta(seconds=10)
+        row["end_time"] = cutoff + pd.Timedelta(seconds=10)
+        row["duration_seconds"] = 20.0
+        unfinished.append(row)
+    sessions = pd.concat([sessions, *unfinished], ignore_index=True)
+
+    metrics, _ = rolling_origin_validation(sessions, make_rolling_stations(), iterations=2)
+
+    duration = metrics.loc[
+        (metrics["task"] == "duration") & (metrics["slice"] == "overall")
+    ]
+    # Завершённые к следующим окнам сессии входят в train повторно.
+    expected_train_rows = {"august": 8, "september": 13, "october": 18}
+    for window, expected in expected_train_rows.items():
+        rows = duration.loc[duration["window"] == window, "train_rows"]
+        assert rows.eq(expected).all()
+
+
 def test_decisions_use_mean_two_of_three_and_critical_slices() -> None:
     metrics, report = rolling_origin_validation(
         make_rolling_sessions(), make_rolling_stations(), iterations=2

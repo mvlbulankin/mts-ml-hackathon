@@ -49,6 +49,24 @@ def test_final_evaluation_uses_june_october_train_and_november_rows() -> None:
     assert report["clustering"]["final_test_metric"] is False
 
 
+def test_final_evaluation_uses_november_start_as_duration_train_cutoff() -> None:
+    sessions = make_final_sessions()
+    cutoff = pd.Timestamp("2014-11-01")
+    unfinished = sessions.iloc[[0]].copy()
+    unfinished["session_id"] = 1_000
+    unfinished["start_time"] = cutoff - pd.Timedelta(seconds=10)
+    unfinished["end_time"] = cutoff + pd.Timedelta(seconds=10)
+    unfinished["duration_seconds"] = 20.0
+    sessions = pd.concat([sessions, unfinished], ignore_index=True)
+
+    metrics, _ = final_november_evaluation(sessions, make_rolling_stations(), iterations=2)
+
+    duration = metrics.loc[
+        (metrics["task"] == "duration") & (metrics["slice"] == "overall")
+    ]
+    assert duration["train_rows"].eq(20).all()
+
+
 def test_final_evaluation_has_critical_slices_and_ignores_december() -> None:
     sessions = make_final_sessions()
     original, original_report = final_november_evaluation(

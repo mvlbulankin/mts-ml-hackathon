@@ -77,7 +77,10 @@ def final_november_evaluation(
     metric_rows = []
 
     duration_predictions, duration_report = duration_ml_experiment(
-        final_sessions, seed=seed, iterations=iterations
+        final_sessions,
+        seed=seed,
+        iterations=iterations,
+        train_end=FINAL_WINDOW["validation_start"],
     )
     metric_rows.extend(
         _experiment_metric_rows(

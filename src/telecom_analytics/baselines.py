@@ -74,28 +74,58 @@ def predict_duration_from_medians(
     return result
 
 
-def duration_baseline(sessions: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+def completed_duration_train(
+    sessions: pd.DataFrame, *, train_end: str | pd.Timestamp | None = None
+) -> pd.DataFrame:
+    """Возвращает train-сессии с длительностью, известной к началу оценки.
+
+    Если ``train_end`` не передан, используется самое раннее начало validation/test-сессии.
+    Окончание ровно на границе доступно; незавершённые сессии и сессии с неизвестным окончанием
+    исключаются. При отсутствии ``end_time`` оно восстанавливается из начала и длительности.
+    """
+    train_mask = (sessions["split"] == "train") & (sessions["duration_seconds"] >= 0)
+    if train_end is None:
+        train_end = sessions.loc[
+            sessions["split"].isin(["validation", "test"]), "start_time"
+        ].min()
+    if pd.notna(train_end):
+        if "end_time" in sessions.columns:
+            ends = sessions["end_time"]
+        else:
+            ends = sessions["start_time"] + pd.to_timedelta(
+                sessions["duration_seconds"], unit="s"
+            )
+        train_mask &= ends <= pd.Timestamp(train_end)
+    return sessions.loc[train_mask]
+
+
+def duration_baseline(
+    sessions: pd.DataFrame, *, train_end: str | pd.Timestamp | None = None
+) -> tuple[pd.DataFrame, dict]:
     """Обучает медианный бейзлайн длительности и оценивает validation/test.
 
-    В train используются только неотрицательные длительности. Статистики строятся по часу начала,
-    станции и их сочетанию; пользовательская история не используется. Валидация и тест оцениваются
-    на одинаковых строках как для иерархии, так и для глобальной медианы.
+    В train используются только неотрицательные длительности, известные к ``train_end``.
+    Если граница не передана, она определяется по самому раннему началу validation/test.
+    Статистики строятся по часу начала, станции и их сочетанию; пользовательская история не
+    используется. Валидация и тест оцениваются на одинаковых строках как для иерархии, так и для
+    глобальной медианы.
 
     Args:
-        sessions: Сессии со ``session_id/station_id/split/duration_seconds/start_time``.
+        sessions: Сессии со ``session_id/station_id/split/duration_seconds/start_time`` и,
+            при наличии, ``end_time``.
+        train_end: Момент, к которому обучающая длительность должна быть известна.
 
     Returns:
         Пару ``(predictions, report)``. ``predictions`` содержит факт, прогноз и использованный
         fallback; ``report`` включает глобальную медиану, MAE/RMSE по split и частоту fallback.
         Отрицательные длительности исключаются и из обучения, и из оценки.
     """
-    sessions = sessions.loc[
-        :, ["session_id", "station_id", "split", "duration_seconds", "start_time"]
-    ].copy()
+    columns = ["session_id", "station_id", "split", "duration_seconds", "start_time"]
+    if "end_time" in sessions.columns:
+        columns.append("end_time")
+    sessions = sessions.loc[:, columns].copy()
     sessions["hour"] = sessions["start_time"].dt.hour.astype("int32")
-    train = sessions.loc[
-        (sessions["split"] == "train") & (sessions["duration_seconds"] >= 0)
-    ]
+    train = completed_duration_train(sessions, train_end=train_end)
     train_with_stations = train.loc[train["station_id"].notna()]
 
     station_hour_medians = (

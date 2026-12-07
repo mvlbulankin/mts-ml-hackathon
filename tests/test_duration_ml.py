@@ -52,6 +52,51 @@ def test_first_validation_session_has_empty_user_history() -> None:
     assert "user_id" not in report["feature_names"]
 
 
+def test_ml_training_uses_only_durations_known_at_cutoff() -> None:
+    sessions = make_duration_sessions()
+    cutoff = pd.Timestamp("2014-10-01")
+    unfinished = sessions.iloc[[0]].copy()
+    unfinished["session_id"] = 20
+    unfinished["start_time"] = cutoff - pd.Timedelta(seconds=10)
+    unfinished["end_time"] = cutoff + pd.Timedelta(seconds=10)
+    unfinished["duration_seconds"] = 20.0
+    sessions = pd.concat([sessions, unfinished], ignore_index=True)
+
+    predictions, report = duration_ml_experiment(sessions, iterations=2, train_end=cutoff)
+
+    assert report["train_rows"] == 6
+    assert predictions["global_median_prediction_seconds"].eq(150.0).all()
+
+
+def test_activity_groups_use_only_train_sessions_completed_at_cutoff() -> None:
+    sessions = make_duration_sessions()
+    cutoff = pd.Timestamp("2014-10-01")
+    original_predictions, original_report = duration_ml_experiment(
+        sessions, iterations=2, train_end=cutoff
+    )
+    unfinished = sessions.iloc[[0]].copy()
+    unfinished["session_id"] = 20
+    unfinished["user_id"] = "cold-user"
+    unfinished["start_time"] = cutoff - pd.Timedelta(seconds=10)
+    unfinished["end_time"] = cutoff + pd.Timedelta(seconds=10)
+    unfinished["duration_seconds"] = 20.0
+
+    changed_predictions, changed_report = duration_ml_experiment(
+        pd.concat([sessions, unfinished], ignore_index=True),
+        iterations=2,
+        train_end=cutoff,
+    )
+
+    assert changed_report["train_rows"] == original_report["train_rows"] == 6
+    assert changed_report["activity_group_thresholds"] == original_report[
+        "activity_group_thresholds"
+    ]
+    pd.testing.assert_frame_equal(
+        original_predictions[["session_id", "user_activity_group"]],
+        changed_predictions[["session_id", "user_activity_group"]],
+    )
+
+
 def test_history_features_are_isolated_between_users() -> None:
     predictions, _ = duration_ml_experiment(make_duration_sessions(), iterations=5)
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from telecom_analytics.baselines import duration_baseline
+from telecom_analytics.baselines import completed_duration_train, duration_baseline
 from telecom_analytics.metrics import regression_metrics
 from telecom_analytics.ml_common import (
     catboost_regression_metadata,
@@ -164,23 +164,30 @@ def _model_features(features: pd.DataFrame) -> pd.DataFrame:
 
 
 def duration_ml_experiment(
-    sessions: pd.DataFrame, *, seed: int = 42, iterations: int = 100
+    sessions: pd.DataFrame,
+    *,
+    seed: int = 42,
+    iterations: int = 100,
+    train_end: str | pd.Timestamp | None = None,
 ) -> tuple[pd.DataFrame, dict]:
     """Обучает CatBoost длительности и сравнивает его с двумя медианными бейзлайнами.
 
     Используются только train/validation; November test отбрасывается до построения признаков.
-    Модель обучается один раз на неотрицательных train-длительностях. Признаки validation могут
-    использовать фактические более ранние сессии validation, если они уже завершились к моменту
-    прогноза; это последовательный online-сценарий, а не доступ к будущему.
+    Модель обучается один раз на неотрицательных train-длительностях, завершённых к ``train_end``.
+    Если граница не передана, она определяется по первому началу validation. Признаки validation
+    могут использовать фактические более ранние сессии validation, если они уже завершились к
+    моменту прогноза; это последовательный online-сценарий, а не доступ к будущему.
 
     Глобальная и иерархическая медианы пересчитываются на том же входе, после чего методы
     объединяются по ``session_id``. Прогноз CatBoost ограничивается нулём снизу. Группы активности
-    пользователя строятся по терцилям числа train-сессий; пользователь без train-истории - ``cold``.
+    пользователя строятся по терцилям числа завершённых к cutoff train-сессий; пользователь без
+    такой истории - ``cold``.
 
     Args:
         sessions: Сессии с пользователем, станцией, split и временными полями.
         seed: Random seed CatBoost.
         iterations: Число деревьев; по умолчанию 100.
+        train_end: Момент, к которому обучающая длительность должна быть известна.
 
     Returns:
         Пару ``(predictions, report)``. Predictions содержит признаки, фактическую длительность,
@@ -189,9 +196,7 @@ def duration_ml_experiment(
     """
     scoped = sessions.loc[sessions["split"].isin(["train", "validation"])].copy()
     features = _build_duration_features(scoped)
-    train = features.loc[
-        (features["split"] == "train") & (features["duration_seconds"] >= 0)
-    ]
+    train = completed_duration_train(features, train_end=train_end)
     evaluation = features.loc[
         (features["split"] == "validation") & (features["duration_seconds"] >= 0)
     ].copy()
@@ -208,9 +213,7 @@ def duration_ml_experiment(
         _model_features(evaluation)
     ).clip(min=0)
     train_activity = (
-        features.loc[(features["split"] == "train") & features["user_id"].notna()]
-        .groupby("user_id", observed=True)
-        .size()
+        train.loc[train["user_id"].notna()].groupby("user_id", observed=True).size()
     )
     low_upper = float(train_activity.quantile(1 / 3))
     medium_upper = float(train_activity.quantile(2 / 3))
@@ -225,7 +228,7 @@ def duration_ml_experiment(
         default="high",
     )
 
-    baseline_predictions, baseline_report = duration_baseline(scoped)
+    baseline_predictions, baseline_report = duration_baseline(scoped, train_end=train_end)
     baseline_predictions = baseline_predictions.rename(
         columns={"predicted_duration_seconds": "hierarchical_prediction_seconds"}
     )

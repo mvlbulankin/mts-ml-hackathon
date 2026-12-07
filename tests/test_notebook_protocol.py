@@ -16,6 +16,8 @@ PRE_FINAL_TEST_DISPLAY_CELLS = [
     "fc436afd",
     "77ec0246",
     "a07c0902",
+    "a07c0905",
+    "a07c0907",
     "a15a0002",
     "a15a0003",
 ]
@@ -52,3 +54,12 @@ def test_november_final_evaluation_is_called_exactly_once() -> None:
     assert "final_november_evaluation(sessions, stations, seed=SEED)" in final_calls[
         "a08c1102"
     ]
+
+
+def test_demo_report_reuse_requires_same_station() -> None:
+    code = _notebook_code()
+
+    assert (
+        "if rank == 1 and scenario_start == demo_start and scenario_station == demo_station:"
+        in code["a07c0907"]
+    )

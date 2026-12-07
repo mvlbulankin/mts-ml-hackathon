@@ -253,7 +253,10 @@ def rolling_origin_validation(
     for window in ROLLING_WINDOWS:
         window_sessions = _window_sessions(sessions, window)
         duration_predictions, duration_report = duration_ml_experiment(
-            window_sessions, seed=seed, iterations=iterations
+            window_sessions,
+            seed=seed,
+            iterations=iterations,
+            train_end=window["validation_start"],
         )
         metric_rows.extend(
             _experiment_metric_rows(
