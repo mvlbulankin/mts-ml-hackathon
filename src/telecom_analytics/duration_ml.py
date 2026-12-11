@@ -169,6 +169,7 @@ def duration_ml_experiment(
     seed: int = 42,
     iterations: int = 100,
     train_end: str | pd.Timestamp | None = None,
+    include_user_id: bool = False,
 ) -> tuple[pd.DataFrame, dict]:
     """Обучает CatBoost длительности и сравнивает его с двумя медианными бейзлайнами.
 
@@ -188,11 +189,14 @@ def duration_ml_experiment(
         seed: Random seed CatBoost.
         iterations: Число деревьев; по умолчанию 100.
         train_end: Момент, к которому обучающая длительность должна быть известна.
+        include_user_id: Включить `user_id` в predictions для кластерного анализа.
+            По умолчанию False.
 
     Returns:
         Пару ``(predictions, report)``. Predictions содержит признаки, фактическую длительность,
-        группу активности и прогнозы всех трёх методов. Report фиксирует конфигурацию, число train
-        строк, общие MAE/RMSE и отдельные метрики cold/low/medium/high.
+        группу активности и прогнозы всех трёх методов. `user_id` включается только по запросу.
+        Report фиксирует конфигурацию, число train строк, общие MAE/RMSE и отдельные метрики
+        cold/low/medium/high.
     """
     scoped = sessions.loc[sessions["split"].isin(["train", "validation"])].copy()
     features = _build_duration_features(scoped)
@@ -269,6 +273,8 @@ def duration_ml_experiment(
         *prediction_columns.values(),
         "baseline_level",
     ]
+    if include_user_id:
+        output_columns.insert(1, "user_id")
     report = {
         "method": "past-only user history features and CatBoost RMSE",
         "feature_names": DURATION_FEATURES.copy(),

@@ -48,6 +48,23 @@ def test_final_evaluation_uses_june_october_train_and_november_rows() -> None:
     assert report["movement"]["precision_recall_reported"] is False
     assert report["clustering"]["final_test_metric"] is False
 
+    uncertainty = report["uncertainty"]
+    assert uncertainty["method"] == (
+        "paired percentile cluster bootstrap on fixed November predictions"
+    )
+    assert uncertainty["n_bootstrap"] == 1_000
+    assert uncertainty["cluster_units"] == {
+        "duration": "user_id",
+        "station_load": "station_id",
+    }
+    duration_ci = pd.DataFrame(uncertainty["duration_vs_hierarchical"])
+    assert set(duration_ci["metric"]) == {"mae", "rmse"}
+    assert duration_ci["baseline"].eq("hierarchical").all()
+    load_ci = pd.DataFrame(uncertainty["station_load_vs_zero"])
+    assert set(load_ci["metric"]) == {"mae", "rmse", "wape"}
+    assert load_ci["baseline"].eq("zero").all()
+    assert load_ci["rows"].eq(2_880).all()
+
 
 def test_final_evaluation_uses_november_start_as_duration_train_cutoff() -> None:
     sessions = make_final_sessions()
