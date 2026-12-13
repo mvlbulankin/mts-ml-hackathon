@@ -3,8 +3,7 @@
 Учебный hackathon-проект по кейсу **Predictive Network Degradation & Root Cause**.
 Результат проекта - последовательный ноутбук [`notebooks/solution.ipynb`](notebooks/solution.ipynb):
 от исходных сессий и бейзлайнов до rolling-origin выбора моделей и однократной November-оценки.
-Проект использует **Python 3.12, pandas, NumPy, scikit-learn, CatBoost и uv**. В нём нет
-production-сервиса, MLflow и отдельного хранилища prediction-артефактов.
+Проект использует **Python 3.12, pandas, NumPy, scikit-learn, CatBoost и uv**.
 
 ## Быстрый старт
 
@@ -63,9 +62,6 @@ data/processed/
     соседних станций.
 - **Заключительная часть:** rolling-origin окна June–July→August, June–August→September и
   June–September→October; затем однократная November-оценка после обучения на June–October и итоги.
-
-Промежуточные прогнозы остаются DataFrame в ноутбуке и не записываются в отдельные файлы. До финала
-November не используется для выбора признаков, моделей или порогов.
 
 ## Финальные результаты на November
 
