@@ -182,10 +182,11 @@ def final_november_evaluation(
             "cluster_units": {"duration": "user_id", "station_load": "station_id"},
             "seeds": {"duration": seed + 1, "station_load": seed + 2},
             "interpretation": (
-                "Delta is CatBoost minus baseline, so negative values favor CatBoost. "
-                "Intervals describe variability across users or stations conditional on November; "
-                "they do not quantify month-to-month or model-selection uncertainty. "
-                "Predictions are not refit."
+                "Δ = CatBoost − эталонный метод: отрицательные значения означают улучшение. "
+                "Интервалы описывают вариацию между пользователями или станциями "
+                "в пределах ноября; "
+                "они не измеряют межмесячную неопределённость или неопределённость выбора модели. "
+                "Прогнозы не переобучаются."
             ),
             "duration_vs_hierarchical": duration_uncertainty.to_dict(orient="records"),
             "station_load_vs_zero": load_uncertainty.to_dict(orient="records"),
