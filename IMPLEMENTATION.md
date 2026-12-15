@@ -1372,7 +1372,6 @@ uv run jupyter nbconvert --to notebook --execute --inplace notebooks/solution.ip
   --ExecutePreprocessor.timeout=3600
 ```
 
-По README, на текущем окружении полное выполнение занимает около девяти минут и требует примерно 12–13 GB RAM.
 Основной ресурсный потребитель — полная сетка станция-час и повторное обучение на временных окнах.
 
 При `REBUILD=False` повторно читается `sessions.csv`. Если отсутствует `sessions.csv`, ноутбук вызывает полный
